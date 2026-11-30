@@ -1,6 +1,7 @@
 import type { CreateOptions, NewTicket, PrRef, PullRequest, Reviewer, StatusConfig, Ticket, TrackerSprint, TrackerTicket } from "@cockpit/shared";
 import { config } from "./config.ts";
 import { db } from "./db.ts";
+import { currentKeys, learnMoves } from "./keyMoves.ts";
 import { activeCodeHost, activeTracker, reviewSources } from "./plugins.ts";
 import { readRow, writeRow } from "./settings.ts";
 
@@ -28,7 +29,14 @@ export const isMine = (t: { assignee?: string }) => tracker()?.isMine(t) ?? (!co
 export const me = () => tracker()?.me?.();
 
 export const myTickets = async (force = false): Promise<Ticket[]> => (await tracker()?.myTickets(force)) ?? [];
-export const statusesOf = async (keys: string[], force = false): Promise<Ticket[]> => (keys.length ? ((await tracker()?.statusesOf(keys, force)) ?? []) : []);
+// asked by the keys the tracker uses now; one that comes back under another key teaches cockpit the project moved
+export const statusesOf = async (keys: string[], force = false): Promise<Ticket[]> => {
+  if (!keys.length) return [];
+  const asked = currentKeys(keys);
+  const got = (await tracker()?.statusesOf(asked, force)) ?? [];
+  learnMoves(asked, got);
+  return got;
+};
 export const searchTickets = async (query: string, force = false): Promise<Ticket[]> => (await tracker()?.search?.(query, force)) ?? [];
 export async function assignToMe(key: string) {
   const t = tracker();

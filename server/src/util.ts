@@ -8,14 +8,28 @@ export const setKeyPattern = (p?: string) => void (keyRe = new RegExp(p || confi
 // A key in a folder path. Paths are matched with the key's own case: worktree folders carry it in capitals, and any
 // folder like claude-1000 (Claude Code's temp folder) or node-18 would otherwise read as one.
 export function ticketOfPath(path?: string) {
-  return path?.match(new RegExp(keyRe.source))?.[0];
+  return movedKey(path?.match(new RegExp(keyRe.source))?.[0]);
 }
 
 export function ticketOf(...hay: (string | undefined)[]) {
   for (const s of hay) {
     const m = s?.match(keyRe);
-    if (m) return m[0].toUpperCase();
+    if (m) return movedKey(m[0].toUpperCase());
   }
+}
+
+// Projects the tracker moved to a new key (APP-12 is now KOI-12): worktree folders, branches and cards made
+// before still carry the old one, so it's read as the new one. keyMoves.ts learns these and keeps them.
+const moves = new Map<string, string>();
+export const setKeyMoves = (m: Iterable<[string, string]>) => {
+  moves.clear();
+  for (const [from, to] of m) moves.set(from.toUpperCase(), to.toUpperCase());
+};
+export function movedKey<T extends string | undefined>(key: T): T {
+  if (!key || !moves.size) return key;
+  const i = key.lastIndexOf("-");
+  const to = i > 0 ? moves.get(key.slice(0, i).toUpperCase()) : undefined;
+  return (to ? `${to}${key.slice(i)}` : key) as T;
 }
 
 export function run(cmd: string, args: string[], opts: { cwd?: string; timeout?: number; input?: string; env?: Record<string, string> } = {}) {
