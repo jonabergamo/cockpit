@@ -1726,6 +1726,8 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
         <CardFinder
           open={finding}
           cards={found}
+          tickets={tracker ? [...(ticketsQ.data?.tickets ?? []).filter((t) => !t.finished), ...(ticketsQ.data?.epics ?? [])] : []}
+          onAddTicket={tracker ? (key) => (setFinding(false), addTicket(key)) : undefined}
           onClose={() => setFinding(false)}
           onPick={(c) => {
             setFinding(false);
