@@ -94,7 +94,8 @@ async function run(argv) {
   // a recording shows the output beside the browser, so it goes sooner
   const timer = setInterval(() => void flush(), opts.record ? 200 : 500);
 
-  const env = display ? { ...process.env, DISPLAY: display, RECORDING: "1" } : process.env;
+  // without WAYLAND_DISPLAY, or a headed browser would open on the real screen instead of the recorded one
+  const env = display ? { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "WAYLAND_DISPLAY")), XDG_SESSION_TYPE: "x11", DISPLAY: display, RECORDING: "1" } : process.env;
   const child = spawn(shell ? process.env.SHELL || "bash" : cmd[0], shell ? ["-c", cmd[0]] : cmd.slice(1), { stdio: ["inherit", "pipe", "pipe"], env });
   child.stdout.on("data", (d) => (process.stdout.write(d), take(d)));
   child.stderr.on("data", (d) => (process.stderr.write(d), take(d)));

@@ -99,6 +99,12 @@ async function end(p: ChildProcess | undefined, ms = 15_000) {
   clearTimeout(t);
 }
 
+// what runs on the virtual screen must not reach the real one through Wayland
+export const withoutWayland = (env: NodeJS.ProcessEnv) => {
+  const { WAYLAND_DISPLAY: _w, ...rest } = env;
+  return { ...rest, XDG_SESSION_TYPE: "x11" };
+};
+
 // Starts recording for a run; the command then runs with DISPLAY set to what this returns
 export async function startRecording(id: string, size = config.record.screen) {
   const missing = recordMissing();
@@ -119,10 +125,12 @@ export async function startRecording(id: string, size = config.record.screen) {
   // turns it off too)
   const browser = spawn(
     terminalBrowser()!,
-    [`--app=http://127.0.0.1:${config.port}/api/runs/${id}/terminal`, "--kiosk", `--window-size=${TERM_W},${h}`, "--window-position=0,0", `--user-data-dir=${join(dir, "chromium")}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-dev-shm-usage", "--no-sandbox", "--test-type", "--disable-infobars",
+    [`--app=http://127.0.0.1:${config.port}/api/runs/${id}/terminal`, "--ozone-platform=x11", "--kiosk", `--window-size=${TERM_W},${h}`, "--window-position=0,0", `--user-data-dir=${join(dir, "chromium")}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-dev-shm-usage", "--no-sandbox", "--test-type", "--disable-infobars",
       // with no window manager it counts as hidden, and a hidden page's timers are slowed to once a second
       "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"],
-    { stdio: "ignore", env: { ...process.env, DISPLAY: `:${term.n}` } },
+    // X11 on the virtual screen: with WAYLAND_DISPLAY left in (a GNOME session hands it to cockpit's service),
+    // Chromium picks Wayland and the kiosk window takes over the real screen
+    { stdio: "ignore", env: { ...withoutWayland(process.env), DISPLAY: `:${term.n}` } },
   );
   const r: Recording = { id, dir, app, term, browser, startedAt: Date.now() };
   recordings.set(id, r);
