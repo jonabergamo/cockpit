@@ -98,6 +98,8 @@ export function TicketCard({ id, data, selected }: NodeProps<TicketCardNode>) {
   }, [err]);
 
   const epic = t && "children" in t;
+  // the work is over: the tracker says done, or a PR for it was merged
+  const over = t?.statusCategory === "done" || /^done$/i.test(t?.status ?? "") || prs.some((p) => p.state === "MERGED");
   // an open PR whose checks fail, or that a reviewer sent back, shows on the card's edge from across the canvas
   const open = prs.filter((p) => p.state === "OPEN");
   const failing = open.some((p) => p.checks === "fail");
@@ -189,6 +191,11 @@ export function TicketCard({ id, data, selected }: NodeProps<TicketCardNode>) {
           {open.map((p) => (
             <PrFix key={p.number} pr={p} />
           ))}
+          {over && (
+            <Button size="sm" variant="ghost" onClick={() => a.closeTicket(id)} className="ml-auto hover:!text-red" title="The work is over: closes its terminals and takes it and every card linked to it off the canvas. The ticket, worktree and branch stay.">
+              Close
+            </Button>
+          )}
         </div>
       </div>
     </div>

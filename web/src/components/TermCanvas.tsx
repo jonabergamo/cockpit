@@ -35,7 +35,7 @@ import { agentTerm, launcher, modelName } from "../lib/launcher";
 import { useLiveSessions } from "../lib/live";
 import { liveSrc, recording } from "../lib/liveRun";
 import { middleOf, openScreen, screenGroup, useScreens } from "../lib/screens";
-import { folded, linkedTo, withFolded } from "./canvas/group";
+import { folded, linkedTo, ticketGroup, withFolded } from "./canvas/group";
 import { useAppConfig, useRuns, useTickets, useWorktrees, type Job } from "../lib/queries";
 import { termPrefs, useCopyOnSelect } from "../lib/termPrefs";
 import { useTerms } from "../pages/Terminals";
@@ -1475,6 +1475,23 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
     removeCard: (node) => {
       qc.setQueryData<CanvasInfo[]>(["canvas"], (old) => old?.map((c) => ({ ...c, nodes: c.nodes.filter((n) => n.id !== node), edges: c.edges.filter((e) => e.source !== node && e.target !== node) })));
       guard(api.del(`/canvas/nodes/${node}?by=${tabId}`));
+    },
+    closeTicket: (node) => {
+      if (!ws) return;
+      const ids = withFolded(ticketGroup(node, ws.nodes, [...ws.edges, ...links]), ws.nodes);
+      const cards = ws.nodes.filter((n) => ids.includes(n.id));
+      const key = cards.find((n) => n.id === node)?.ref ?? "this ticket";
+      const terms = cards.filter((n) => n.kind === "term");
+      const notes = cards.filter((n) => n.kind === "note").length;
+      const what = [terms.length && `closes ${terms.length === 1 ? "its terminal" : `its ${terms.length} terminals`}`, `takes ${cards.length === 1 ? "its card" : `its ${cards.length} cards`} off the canvas`, notes && `deletes ${notes === 1 ? "its note" : `its ${notes} notes`}`].filter(Boolean).join(", ");
+      if (!confirm(`Close ${key}? This ${what}. The ticket, its worktree and its branch stay as they are.`)) return;
+      qc.setQueryData<CanvasInfo[]>(["canvas"], (old) => old?.map((c) => ({ ...c, nodes: c.nodes.filter((n) => !ids.includes(n.id)), edges: c.edges.filter((e) => !ids.includes(e.source) && !ids.includes(e.target)) })));
+      guard(
+        Promise.all([...terms.map((n) => api.del(`/code/terms/${n.ref}`)), ...cards.map((n) => api.del(`/canvas/nodes/${n.id}?by=${tabId}`))]).finally(() => {
+          void qc.invalidateQueries({ queryKey: ["terms"] });
+          void refresh();
+        }),
+      );
     },
     spawn: (node, anchor) => setSpawning({ from: node, x: anchor.left, y: anchor.bottom + 4 }),
     handOff: (edge, from, ask) => api.post(`/canvas/edges/${edge}/handoff`, { from, ask, by: tabId }).then(refresh),

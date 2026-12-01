@@ -21,6 +21,8 @@ export interface Actions {
   openTab: (term: string) => void;
   removeNote: (node: string) => void;
   removeCard: (node: string) => void;
+  // a ticket whose work is over: its terminals closed and it and everything linked to it off the canvas
+  closeTicket: (node: string) => void;
   removeEdge: (edge: string) => void;
   // the menu of what to open beside a card, in its folder, linked to it; anchored under the button that asked
   spawn: (node: string, anchor: DOMRect) => void;

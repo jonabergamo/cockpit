@@ -27,3 +27,14 @@ export function linkedTo(card: string, nodes: Pick<CanvasNode, "id">[], lines: {
     }
   return [...seen];
 }
+
+// A ticket card and what hangs off it, for closing it once the work is over: like linkedTo, but another ticket's
+// card is where it stops, so a terminal shared with a ticket still open doesn't take that one down too
+export function ticketGroup(card: string, nodes: Pick<CanvasNode, "id" | "kind">[], lines: { source: string; target: string }[]) {
+  const others = new Set(nodes.filter((n) => n.kind === "ticket" && n.id !== card).map((n) => n.id));
+  return linkedTo(
+    card,
+    nodes.filter((n) => !others.has(n.id)),
+    lines,
+  );
+}
