@@ -217,6 +217,32 @@ function ArchivedCard({ id, data, selected }: NodeProps<TermCardNode>) {
   );
 }
 
+// A terminal card nobody has looked at for a while, and whose agent isn't working or waiting on you, is paused:
+// its screen is let go and a light card stands in for it, which saves the browser the work of drawing every
+// terminal on the canvas. The terminal itself keeps running; selecting the card shows it again as it is now.
+const PAUSE_AFTER = 10 * 60_000;
+const lastActive = new Map<string, number>();
+function usePaused(term: string, active: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  if (!lastActive.has(term)) lastActive.set(term, now);
+  // while it's active it can't pause; it counts from when it stopped being
+  useEffect(() => {
+    if (!active) return;
+    lastActive.set(term, Date.now());
+    return () => void lastActive.set(term, Date.now());
+  }, [active, term]);
+  useEffect(() => {
+    const i = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(i);
+  }, []);
+  const paused = !active && now - (lastActive.get(term) ?? now) > PAUSE_AFTER;
+  const wake = () => {
+    lastActive.set(term, Date.now());
+    setNow(Date.now());
+  };
+  return { paused, wake };
+}
+
 function OpenTermCard({ id, data, selected }: NodeProps<TermCardNode>) {
   const a = useActions();
   const box = useRef<HTMLDivElement>(null);
@@ -227,6 +253,8 @@ function OpenTermCard({ id, data, selected }: NodeProps<TermCardNode>) {
   const talking = v.card === id && v.state === "listening";
   const voiceSend = !!useSettings().data?.settings.terminals?.voiceSend;
   const dot = t.exited !== undefined ? "bg-line" : t.state === "disconnected" ? "bg-amber animate-pulse" : data.status === "busy" ? "bg-cobalt animate-pulse" : "bg-green";
+  const { paused, wake } = usePaused(t.id, !!selected || waiting || talking || data.status === "busy");
+  const last = useQuery({ queryKey: ["archived-last", data.session, data.status], queryFn: () => api.get<{ last?: string }>(`/sessions/${data.session}/ask`), enabled: paused && !!data.session, staleTime: 60_000 }).data?.last;
   return (
     <div className={`h-full w-full flex flex-col rounded-lg border bg-panel shadow-lg overflow-hidden ${waiting ? "border-amber border-2 canvas-waiting" : selected ? "border-cobalt" : "border-line"}`} data-card={t.id} data-status={data.status}>
       <NodeResizer isVisible={selected} minWidth={360} minHeight={220} color="var(--cobalt)" />
@@ -286,9 +314,18 @@ function OpenTermCard({ id, data, selected }: NodeProps<TermCardNode>) {
       </div>
       <VoiceStrip card={id} />
       {waiting && <WaitingStrip session={data.session!} selected={!!selected} onBringUp={() => a.bringUp(id)} onAnswered={() => a.nextWaiting(id)} onFail={a.fail} />}
-      <div ref={box} className="relative flex-1 min-h-0 nodrag nowheel nopan">
-        <Terminal id={t.id} autoFocus={false} onPin={(text) => a.pin(id, `From ${data.title}:`, text)} />
-      </div>
+      {paused ? (
+        <button type="button" onClick={wake} className="flex-1 min-h-0 w-full flex flex-col items-start gap-1.5 px-3 py-2.5 text-left text-[12px] bg-ground/40 hover:bg-ground" title="Paused while it's idle, to keep the canvas light. It's still running: click to show it again." data-paused>
+          <span className="text-muted">
+            Paused · {t.exited !== undefined ? "Exited" : (STATUS[data.status ?? ""] ?? "Running")} · click to show it
+          </span>
+          {last && <p className="text-ink/80 line-clamp-4 leading-snug">{last}</p>}
+        </button>
+      ) : (
+        <div ref={box} className="relative flex-1 min-h-0 nodrag nowheel nopan">
+          <Terminal id={t.id} autoFocus={false} onPin={(text) => a.pin(id, `From ${data.title}:`, text)} />
+        </div>
+      )}
       <StatusFooter session={data.session} busy={data.status === "busy"} cost={data.cost} />
     </div>
   );
