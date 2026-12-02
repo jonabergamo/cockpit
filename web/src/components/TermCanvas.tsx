@@ -26,7 +26,7 @@ import "@xyflow/react/dist/style.css";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { CanvasInfo, CanvasNode, KitsRes, Run, SessionStatus, TermInfo, Worktree } from "@cockpit/shared";
+import type { CanvasInfo, CanvasNode, KitsRes, Run, SessionStatus, TermInfo, Ticket, Worktree } from "@cockpit/shared";
 import { useAgentName } from "../lib/agent";
 import { api } from "../lib/api";
 import { onFocusRequest, saveWorkspace, savedWorkspace, setArranger, setCanvasSelected, tabId, useCanvases } from "../lib/canvas";
@@ -36,7 +36,7 @@ import { useLiveSessions } from "../lib/live";
 import { liveSrc, recording } from "../lib/liveRun";
 import { middleOf, openScreen, screenGroup, useScreens } from "../lib/screens";
 import { folded, linkedTo, ticketGroup, withFolded } from "./canvas/group";
-import { useAppConfig, useRuns, useTickets, useWorktrees, type Job } from "../lib/queries";
+import { useAppConfig, usePrs, useRuns, useTickets, useWorktrees, type Job } from "../lib/queries";
 import { termPrefs, useCopyOnSelect } from "../lib/termPrefs";
 import { useTerms } from "../pages/Terminals";
 import { AwayPanel } from "./canvas/AwayPanel";
@@ -1108,6 +1108,74 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
   const arrangeRef = useRef(arrange);
   arrangeRef.current = arrange;
   useEffect(() => setArranger(() => arrangeRef.current()), []);
+
+  // A ticket's card and everything hanging off it on a workspace: the lines drawn there and cockpit's own from the
+  // ticket to the terminals in its worktree, stopping at another ticket's card
+  const groupOf = (c: CanvasInfo, node: string) => {
+    const tk = c.nodes.find((n) => n.id === node);
+    const wt = tk?.kind === "ticket" ? worktrees.data?.find((w) => w.ticket === tk.ref && !w.main) : undefined;
+    const auto = wt
+      ? c.nodes.flatMap((n) => {
+          const t = n.kind === "term" ? byId.get(n.ref) : undefined;
+          return t?.cwd && (t.node ?? "local") === (wt.node ?? "local") && within(t.cwd, wt.path) ? [{ source: node, target: n.id }] : [];
+        })
+      : [];
+    return withFolded(ticketGroup(node, c.nodes, [...c.edges, ...auto]), c.nodes);
+  };
+  // Closes a ticket's card with its terminals and every card linked to it. Asked first when there's more than the
+  // card to close; the ticket, its worktree and its branch stay as they are.
+  const closeGroup = (c: CanvasInfo, node: string, ask: boolean) => {
+    const ids = groupOf(c, node);
+    const cards = c.nodes.filter((n) => ids.includes(n.id));
+    const key = cards.find((n) => n.id === node)?.ref ?? "this ticket";
+    const terms = cards.filter((n) => n.kind === "term");
+    const notes = cards.filter((n) => n.kind === "note").length;
+    const what = [terms.length && `closes ${terms.length === 1 ? "its terminal" : `its ${terms.length} terminals`}`, `takes ${cards.length === 1 ? "its card" : `its ${cards.length} cards`} off the canvas`, notes && `deletes ${notes === 1 ? "its note" : `its ${notes} notes`}`].filter(Boolean).join(", ");
+    if (ask && cards.length > 1 && !confirm(`Close ${key}? This ${what}. The ticket, its worktree and its branch stay as they are.`)) return;
+    qc.setQueryData<CanvasInfo[]>(["canvas"], (old) => old?.map((x) => ({ ...x, nodes: x.nodes.filter((n) => !ids.includes(n.id)), edges: x.edges.filter((e) => !ids.includes(e.source) && !ids.includes(e.target)) })));
+    const calls = [...terms.map((n) => api.del(`/code/terms/${n.ref}`)), ...cards.map((n) => api.del(`/canvas/nodes/${n.id}?by=${tabId}`))];
+    // closed on its own, another tab may be closing the same cards: what's already gone isn't an error then
+    return (ask ? Promise.all(calls) : Promise.allSettled(calls)).finally(() => {
+      void qc.invalidateQueries({ queryKey: ["terms"] });
+      void refresh();
+    });
+  };
+
+  // Tickets whose work is over close on their own, with their terminals and cards: released or closed in the
+  // tracker, or done with a PR merged and none still open. Not while one of their terminals is working or waiting
+  // on you, nor the ticket you just opened; the workspace is tidied afterwards.
+  const prsQ = usePrs();
+  const autoTried = useRef(new Set<string>());
+  useEffect(() => {
+    if (!tracker || !ticketsQ.data || !prsQ.data || !terms.data || !worktrees.data || !list.length) return;
+    const mine = [...ticketsQ.data.tickets, ...(ticketsQ.data.epics ?? [])] as Ticket[];
+    const prs = prsQ.data.mine ?? [];
+    const over = (key: string) => {
+      const t = mine.find((x) => x.key === key) ?? qc.getQueryData<Ticket | null>(["ticket-lookup", key]) ?? undefined;
+      const ofIt = prs.filter((p) => p.ticket === key);
+      if (ofIt.some((p) => p.state === "OPEN")) return false;
+      const done = !!t && (t.finished ?? (t.statusCategory === "done" || /^done$/i.test(t.status)));
+      return done || (ofIt.some((p) => p.state === "MERGED") && !!t && t.statusCategory === "done");
+    };
+    const active = (c: CanvasInfo, ids: string[]) =>
+      c.nodes.some((n) => {
+        const t = n.kind === "term" && ids.includes(n.id) ? byId.get(n.ref) : undefined;
+        const st = t && sessionOf(t)?.status;
+        return st === "busy" || st === "waiting";
+      });
+    const closing: Promise<unknown>[] = [];
+    let here = false;
+    for (const c of list)
+      for (const n of c.nodes) {
+        if (n.kind !== "ticket" || n.ref === ticket || autoTried.current.has(n.id) || !over(n.ref) || active(c, groupOf(c, n.id))) continue;
+        autoTried.current.add(n.id);
+        const p = closeGroup(c, n.id, false);
+        if (p) closing.push(p);
+        if (c.id === ws?.id) here = true;
+      }
+    if (here) void Promise.all(closing).then(() => arrangeRef.current());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tracker, ticketsQ.data, prsQ.data, terms.data, worktrees.data, list, live]);
   // the middle of what's on screen, for a new card to show up in
   const centre = (w: number, h: number) => {
     const r = wrap.current?.getBoundingClientRect();
@@ -1478,20 +1546,8 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
     },
     closeTicket: (node) => {
       if (!ws) return;
-      const ids = withFolded(ticketGroup(node, ws.nodes, [...ws.edges, ...links]), ws.nodes);
-      const cards = ws.nodes.filter((n) => ids.includes(n.id));
-      const key = cards.find((n) => n.id === node)?.ref ?? "this ticket";
-      const terms = cards.filter((n) => n.kind === "term");
-      const notes = cards.filter((n) => n.kind === "note").length;
-      const what = [terms.length && `closes ${terms.length === 1 ? "its terminal" : `its ${terms.length} terminals`}`, `takes ${cards.length === 1 ? "its card" : `its ${cards.length} cards`} off the canvas`, notes && `deletes ${notes === 1 ? "its note" : `its ${notes} notes`}`].filter(Boolean).join(", ");
-      if (!confirm(`Close ${key}? This ${what}. The ticket, its worktree and its branch stay as they are.`)) return;
-      qc.setQueryData<CanvasInfo[]>(["canvas"], (old) => old?.map((c) => ({ ...c, nodes: c.nodes.filter((n) => !ids.includes(n.id)), edges: c.edges.filter((e) => !ids.includes(e.source) && !ids.includes(e.target)) })));
-      guard(
-        Promise.all([...terms.map((n) => api.del(`/code/terms/${n.ref}`)), ...cards.map((n) => api.del(`/canvas/nodes/${n.id}?by=${tabId}`))]).finally(() => {
-          void qc.invalidateQueries({ queryKey: ["terms"] });
-          void refresh();
-        }),
-      );
+      const p = closeGroup(ws, node, true);
+      if (p) guard(p);
     },
     spawn: (node, anchor) => setSpawning({ from: node, x: anchor.left, y: anchor.bottom + 4 }),
     handOff: (edge, from, ask) => api.post(`/canvas/edges/${edge}/handoff`, { from, ask, by: tabId }).then(refresh),

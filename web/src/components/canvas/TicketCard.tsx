@@ -98,8 +98,6 @@ export function TicketCard({ id, data, selected }: NodeProps<TicketCardNode>) {
   }, [err]);
 
   const epic = t && "children" in t;
-  // the work is over: the tracker says done, or a PR for it was merged
-  const over = t?.statusCategory === "done" || /^done$/i.test(t?.status ?? "") || prs.some((p) => p.state === "MERGED");
   // an open PR whose checks fail, or that a reviewer sent back, shows on the card's edge from across the canvas
   const open = prs.filter((p) => p.state === "OPEN");
   const failing = open.some((p) => p.checks === "fail");
@@ -129,7 +127,7 @@ export function TicketCard({ id, data, selected }: NodeProps<TicketCardNode>) {
         <button type="button" onClick={(e) => a.spawn(id, e.currentTarget.getBoundingClientRect())} className="nodrag size-6 grid place-items-center rounded text-faint hover:text-ink hover:bg-ground" title="A new terminal in its worktree, linked to it" aria-label="New linked terminal">
           +
         </button>
-        <button type="button" onClick={() => a.removeCard(id)} className="nodrag size-6 grid place-items-center rounded text-faint hover:text-red hover:bg-ground" title="Take it off the canvas (the ticket stays as it is)" aria-label="Remove ticket card">
+        <button type="button" onClick={() => a.closeTicket(id)} className="nodrag size-6 grid place-items-center rounded text-faint hover:text-red hover:bg-ground" title="Close it: its terminals and every card linked to it go too. The ticket, its worktree and its branch stay." aria-label="Close ticket">
           ×
         </button>
       </div>
@@ -191,11 +189,6 @@ export function TicketCard({ id, data, selected }: NodeProps<TicketCardNode>) {
           {open.map((p) => (
             <PrFix key={p.number} pr={p} />
           ))}
-          {over && (
-            <Button size="sm" variant="ghost" onClick={() => a.closeTicket(id)} className="ml-auto hover:!text-red" title="The work is over: closes its terminals and takes it and every card linked to it off the canvas. The ticket, worktree and branch stay.">
-              Close
-            </Button>
-          )}
         </div>
       </div>
     </div>
