@@ -219,6 +219,14 @@ export async function reviewStates() {
   return Promise.all(rows.map((r) => refresh(r, true)));
 }
 
+// The queue without the PRs a review is going on for right now: they're being dealt with. One that finished
+// comes back while it is still asked for, so a second look can be offered.
+export async function withoutReviewing<T extends { url: string }>(prs: T[]): Promise<T[]> {
+  const key = (url: string) => url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/)?.slice(1).join("#").toLowerCase() ?? url;
+  const going = new Set((await reviewStates()).filter((r) => r.status === "running" || r.status === "waiting").map((r) => key(r.url)));
+  return going.size ? prs.filter((p) => !going.has(key(p.url))) : prs;
+}
+
 export async function getReview(id: number) {
   const r = db.prepare<[number], ReviewRow>("select * from reviews where id = ?").get(id);
   return r ? refresh(r) : undefined;

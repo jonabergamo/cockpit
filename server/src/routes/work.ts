@@ -17,7 +17,7 @@ import type { RunOptionStarted } from "@cockpit/shared";
 import { ticketOf } from "../util.ts";
 import { getJob, listJobs, type Job } from "../jobs.ts";
 import { dismissLesson, recompute, reviewLessons } from "../lessons.ts";
-import { getReview, lastReview, listReviews, parsePr, pendingReview, prInfo, reopenReview, startReview } from "../reviews.ts";
+import { getReview, lastReview, listReviews, withoutReviewing, parsePr, pendingReview, prInfo, reopenReview, startReview } from "../reviews.ts";
 import { codexReport, toolReport, usageAgents, usageReport } from "../usage.ts";
 import { cleanupPlan, finished, type Candidate } from "../cleaner.ts";
 import { archive, board, boardChanged } from "../board.ts";
@@ -292,7 +292,7 @@ export const work = new Hono()
   .get("/sprints", async (c) => c.json(await sprints()))
   .get("/prs", async (c) => {
     const fresh = c.req.query("fresh") === "1";
-    const [mine, review] = await Promise.all([myPrs(fresh), reviewQueue(fresh)]);
+    const [mine, review] = await Promise.all([myPrs(fresh), reviewQueue(fresh).then(withoutReviewing)]);
     return c.json({ mine, review });
   })
   .get("/prs/:n/fix", async (c) => c.json(await fixPlan(Number(c.req.param("n")), c.req.query("kind") === "comments" ? "comments" : "checks")))

@@ -75,6 +75,7 @@ export function ReviewsPage() {
       setInput("");
       qc.invalidateQueries({ queryKey: ["reviews"] });
       qc.invalidateQueries({ queryKey: ["terms"] });
+      qc.invalidateQueries({ queryKey: ["prs"] });
       navigate({ to: "/reviews", search: { id: r.id } });
     },
   });
@@ -102,7 +103,9 @@ export function ReviewsPage() {
   }, [pr]);
 
   // a PR you already reviewed comes back when it's asked for again, with a second look offered
-  const queue = prs.data?.review ?? [];
+  // and one being reviewed right now leaves it straight away, before the queue is asked again
+  const going = new Set(reviews.data?.filter((r) => r.status === "running" || r.status === "waiting").map((r) => r.pr));
+  const queue = (prs.data?.review ?? []).filter((p) => !going.has(p.number));
   const selected = reviews.data?.find((r) => r.id === id) ?? (id ? undefined : reviews.data?.[0]);
   const busy = look.isPending || start.isPending;
 
