@@ -123,21 +123,28 @@ export function mergeQueues(lists: PullRequest[][]): PullRequest[] {
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 }
 
-/** The code host's own queue plus anything the plugins add. */
+/**
+ * The code host's own queue plus anything the plugins add. A source that says
+ * it is the whole list (a team rota, say) leaves the host's requests out, so a
+ * reviewer asked for on GitHub but not on the rota doesn't show up twice over.
+ */
 export async function reviewQueue(fresh = false): Promise<PullRequest[]> {
-  const lists = await Promise.all([
-    codeHost()?.reviewQueue?.(fresh) ?? [],
-    ...reviewSources().map(async (s) => {
+  const sources = reviewSources();
+  const read = await Promise.all(
+    sources.map(async (s) => {
       try {
-        return await s.queue(fresh);
+        return { s, list: await s.queue(fresh) };
       } catch (e) {
         // One source being unreachable must not empty the whole screen.
         console.error(`review source ${s.name} failed:`, (e as Error).message);
-        return [];
+        return { s, list: undefined };
       }
     }),
-  ]);
-  return remember("queue", mergeQueues(lists));
+  );
+  // the host fills in when every source that claims the whole list is down
+  const owned = read.some((r) => r.s.only && r.list);
+  const host = owned ? [] : ((await codeHost()?.reviewQueue?.(fresh)) ?? []);
+  return remember("queue", mergeQueues([host, ...read.map((r) => r.list ?? [])]));
 }
 export const deploys = async (since: string) => (await codeHost()?.deploys?.(since)) ?? [];
 export const canRerunChecks = () => !!codeHost()?.rerunFailedChecks;

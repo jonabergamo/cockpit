@@ -236,6 +236,8 @@ export interface CodeHost {
 export interface ReviewSource {
   name: string;
   queue(fresh?: boolean): Promise<PullRequest[]>;
+  // its queue is the whole list: review requests made only on the code host are left out, unless it can't be reached
+  only?: boolean;
   // who it put on your own PRs, by PR url, so the Board can say who a PR is waiting on
   reviewersOf?(fresh?: boolean): Promise<{ url: string; reviewers: Reviewer[] }[]>;
 }

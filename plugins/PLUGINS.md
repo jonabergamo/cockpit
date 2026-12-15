@@ -188,6 +188,8 @@ k.agent({
   id: "aider",
   name: "Aider",
   bin: "aider",
+- Set `only: true` when your queue is the whole list, like a team rota that decides who reviews what. The code
+  host's own review requests are then left out, and come back only while your source can't be reached.
   about: "Small edits in a few files.",
   models: () => [{ id: "sonnet", label: "Sonnet" }],
   // one turn; the prompt arrives on stdin
