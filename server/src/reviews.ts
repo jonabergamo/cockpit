@@ -221,10 +221,26 @@ export async function reviewStates() {
 
 // The queue without the PRs a review is going on for right now: they're being dealt with. One that finished
 // comes back while it is still asked for, so a second look can be offered.
+// A PR you already reviewed with nothing pushed since leaves it too: there's nothing new to look at, whatever the
+// queue says. It comes back with the next commit.
 export async function withoutReviewing<T extends { url: string }>(prs: T[]): Promise<T[]> {
   const key = (url: string) => url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/)?.slice(1).join("#").toLowerCase() ?? url;
   const going = new Set((await reviewStates()).filter((r) => r.status === "running" || r.status === "waiting").map((r) => key(r.url)));
-  return going.size ? prs.filter((p) => !going.has(key(p.url))) : prs;
+  const left = going.size ? prs.filter((p) => !going.has(key(p.url))) : prs;
+  const seen = await Promise.all(left.map((p) => reviewedAsIs(p.url)));
+  return left.filter((_, i) => !seen[i]);
+}
+
+// whether your last review of a PR covers its head now; asked of the code host at most every two minutes a PR
+const asIs = new Map<string, { at: number; done: boolean }>();
+async function reviewedAsIs(url: string) {
+  const hit = asIs.get(url);
+  if (hit && Date.now() - hit.at < 120_000) return hit.done;
+  const pr = parsePr(url);
+  const last = pr ? await lastReview(pr).catch(() => undefined) : undefined;
+  const done = !!last && !last.rewritten && !last.commits && last.commit === last.head;
+  asIs.set(url, { at: Date.now(), done });
+  return done;
 }
 
 export async function getReview(id: number) {
