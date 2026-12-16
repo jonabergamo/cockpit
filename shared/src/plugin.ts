@@ -149,6 +149,13 @@ export type TrackerSprint = Sprint & { state: string };
 
 // A work tracker, like Jira or Linear. Only myTickets and statusesOf are required; the rest light up more of
 // cockpit (the sprint report needs sprints and sprintTickets, epics need worktreeEpics and epicInfo).
+// A ticket with what it asks for: its description and acceptance criteria as plain text, and its comments
+export interface TicketDetail extends Ticket {
+  description?: string;
+  acceptance?: string;
+  comments: { author?: string; at?: string; body: string }[];
+}
+
 export interface Tracker {
   name: string;
   // how a ticket key looks in branch names and titles, e.g. "[A-Z][A-Z0-9]+-\\d+"
@@ -166,6 +173,8 @@ export interface Tracker {
   assignToMe?(key: string): Promise<void>;
   // move a ticket to one of statusConfig's statuses, by its name
   moveTo?(key: string, status: string): Promise<void>;
+  // everything an agent needs to work on a ticket, as plain text
+  ticketDetail?(key: string): Promise<TicketDetail | undefined>;
   sprints?(): Promise<TrackerSprint[]>;
   activeSprint?(): Promise<TrackerSprint | undefined>;
   // every ticket in a sprint, the active one when no id, with points

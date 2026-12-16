@@ -62,6 +62,19 @@ export function createJson(t: NewTicket, c: CreateConfig) {
   };
 }
 
+// Jira's rich text (ADF) as plain text: paragraphs and list items on their own lines
+export function adfText(node: any): string {
+  if (!node || typeof node !== "object") return typeof node === "string" ? node : "";
+  if (node.type === "text") return node.text ?? "";
+  if (node.type === "hardBreak") return "\n";
+  if (node.type === "mention") return node.attrs?.text ?? "";
+  const inner = (node.content ?? []).map(adfText).join("");
+  if (node.type === "listItem") return `- ${inner.trim()}\n`;
+  if (["paragraph", "heading", "codeBlock", "blockquote"].includes(node.type)) return `${inner}\n\n`;
+  return inner;
+}
+const plain = (v: unknown) => (v && typeof v === "object" ? adfText(v) : typeof v === "string" ? v : "").replace(/\n{3,}/g, "\n\n").trim();
+
 export default function setup(k: Cockpit) {
   const s = <T>(key: string) => k.setting<T>(key);
   const acli = async (args: string[]) => JSON.parse(await k.run("acli", ["jira", ...args, "--json"]));
@@ -349,6 +362,18 @@ export default function setup(k: Cockpit) {
     async assignToMe(key) {
       await k.run("acli", ["jira", "workitem", "assign", "--key", key, "--assignee", "@me"]);
       await myTickets(true);
+    },
+    async ticketDetail(key) {
+      const ac = s<string>("acField");
+      const raw = await acli(["workitem", "view", key, "--fields", `summary,description,status,issuetype,parent,comment,assignee${ac ? `,${ac}` : ""}`]);
+      const f = raw.fields ?? {};
+      const url = await site();
+      return {
+        ...toTicket(raw, url, false),
+        description: plain(f.description) || undefined,
+        acceptance: ac ? plain(f[ac]) || undefined : undefined,
+        comments: (f.comment?.comments ?? []).map((c: any) => ({ author: c.author?.displayName, at: c.created, body: plain(c.body) })),
+      };
     },
     sprints,
     activeSprint,

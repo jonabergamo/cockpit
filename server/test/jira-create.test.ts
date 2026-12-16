@@ -21,3 +21,11 @@ describe("a new Jira ticket", () => {
     expect(j).toEqual({ projectKey: "ACME", type: "Task", summary: "Fix it", additionalAttributes: { customfield_10100: [{ value: "Web" }] } });
   });
 });
+
+describe("adfText", () => {
+  it("reads Jira's rich text as plain text", async () => {
+    const { adfText } = await import("../../plugins/jira/server.ts");
+    const doc = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "As a user" }, { type: "hardBreak" }, { type: "mention", attrs: { text: "@Ana" } }] }, { type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "one" }] }] }] }] };
+    expect(adfText(doc).trim()).toBe("As a user\n@Ana\n\n- one");
+  });
+});

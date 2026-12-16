@@ -6,7 +6,7 @@ import { db } from "../db.ts";
 import { clearHeld, endFocus, focusState, startFocus } from "../focus.ts";
 import { notify } from "../notify.ts";
 import { fixPlan } from "../fix.ts";
-import { activeSprint, canMove, moveTicket, statusConfig, createOptions, releasedSet, createTicket, deploys, epicInfo, myPrs, myTickets, requestReview, reviewQueue, sprints, statusesOf, worktreeEpics } from "../providers.ts";
+import { activeSprint, canMove, moveTicket, statusConfig, ticketDetail, createOptions, releasedSet, createTicket, deploys, epicInfo, myPrs, myTickets, requestReview, reviewQueue, sprints, statusesOf, worktreeEpics } from "../providers.ts";
 import type { Epic, NewTicket, TrackerTicket } from "@cockpit/shared";
 import { buildPipeline, roadTickets, type PluginRoads } from "../pipeline.ts";
 import { actPluginRoad, placedOn, pluginMachine, pluginTicketRoads } from "../plugins.ts";
@@ -258,6 +258,15 @@ export const work = new Hono()
     }
   })
   // a new ticket in the tracker, assigned to you, to start a task on: what it can ask for, and making one
+  // a ticket's description, acceptance criteria, parent and comments, for an agent starting on it
+  .get("/tickets/:key/detail", async (c) => {
+    try {
+      const d = await ticketDetail(c.req.param("key"));
+      return d ? c.json(d) : c.json({ error: `no ticket ${c.req.param("key")}` }, 404);
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, ((e as { status?: number }).status ?? 502) as 502);
+    }
+  })
   // the statuses a ticket can be moved to from here, when the tracker can move them
   .get("/tickets/statuses", (c) => c.json({ canMove: canMove(), statuses: canMove() ? statusConfig().statusOrder : [] }))
   .post("/tickets/:key/status", async (c) => {

@@ -39,6 +39,11 @@ export const statusesOf = async (keys: string[], force = false): Promise<Ticket[
 };
 export const searchTickets = async (query: string, force = false): Promise<Ticket[]> => (await tracker()?.search?.(query, force)) ?? [];
 export const canMove = () => !!tracker()?.moveTo;
+export async function ticketDetail(key: string) {
+  const t = tracker();
+  if (!t?.ticketDetail) throw Object.assign(new Error("the tracker in use can't give a ticket's details; read it with the tracker's own tool"), { status: 501 });
+  return t.ticketDetail(currentKeys([key])[0] ?? key);
+}
 export async function moveTicket(key: string, status: string) {
   const t = tracker();
   if (!t?.moveTo) throw Object.assign(new Error("the tracker in use can't move tickets"), { status: 400 });

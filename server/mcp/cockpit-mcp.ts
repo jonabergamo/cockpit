@@ -123,6 +123,12 @@ server.registerTool(
   wrap((a: { title: string; prompt?: string; ticket?: string; attempts?: number; model?: string; after?: string[] }) => call("POST", "/tasks", { ...a, dependsOn: a.after })),
 );
 
+server.registerTool(
+  "ticket",
+  { description: "A ticket from the tracker in use, by its key: summary, status, type, link, parent, description, acceptance criteria and comments, as plain text.", inputSchema: { key: z.string() } },
+  wrap(({ key }: { key: string }) => call("GET", `/tickets/${encodeURIComponent(key)}/detail`)),
+);
+
 server.registerTool("list_tasks", { description: "Every task cockpit has queued or run, newest first, with status, worktree, session and group.", inputSchema: {} }, wrap(() => call("GET", "/tasks")));
 
 server.registerTool(
