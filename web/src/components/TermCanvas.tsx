@@ -1132,13 +1132,15 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
   const guard = (p: Promise<unknown>) => p.catch(setErr);
   // the workspace tidied into a block for each ticket and repo, rows as wide as the canvas's shape allows, then fitted
   // on screen
+  // the cards that grow with what they show are as tall as they are on screen, not as they were saved
+  const shownHeights = () => Object.fromEntries(flow.getNodes().flatMap((n) => (n.type !== "term" && n.measured?.height ? [[n.id, n.measured.height]] : [])));
   const arrange = () => {
     const cur = wsRef.current;
     if (!cur) return;
     const r = wrap.current?.getBoundingClientRect();
     const aspect = r && r.width > 0 && r.height > 0 ? r.width / r.height : undefined;
     guard(
-      api.post(`/canvas/${cur.id}/arrange`, { by: tabId, aspect }).then(async () => {
+      api.post(`/canvas/${cur.id}/arrange`, { by: tabId, aspect, heights: shownHeights() }).then(async () => {
         await refresh();
         requestAnimationFrame(() => flow.fitView({ maxZoom: 1, padding: 0.1, duration: 250 }));
       }),
@@ -1147,6 +1149,29 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
   const arrangeRef = useRef(arrange);
   arrangeRef.current = arrange;
   useEffect(() => setArranger(() => arrangeRef.current()), []);
+  // Auto arrange: when a terminal or a ticket comes onto the workspace or leaves it (an agent starts, a ticket
+  // closes), it's tidied the same way, without moving the view. Notes and cards you add or drag stay put until then.
+  const [autoArrange, setAutoArrange] = useState(() => localStorage.getItem("canvas.autoArrange") !== "0");
+  const cardsKey = ws
+    ? ws.nodes
+        .filter((n) => !n.archived && (n.kind === "term" || n.kind === "ticket"))
+        .map((n) => n.id)
+        .sort()
+        .join(",")
+    : "";
+  useEffect(() => {
+    if (!autoArrange || !ws || !cardsKey) return;
+    const seen = `canvas.arranged.${ws.id}`;
+    if (localStorage.getItem(seen) === cardsKey) return;
+    const t = setTimeout(() => {
+      localStorage.setItem(seen, cardsKey);
+      const r = wrap.current?.getBoundingClientRect();
+      const aspect = r && r.width > 0 && r.height > 0 ? r.width / r.height : undefined;
+      guard(api.post(`/canvas/${ws.id}/arrange`, { by: tabId, aspect, heights: shownHeights() }).then(refresh));
+    }, 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoArrange, ws?.id, cardsKey]);
 
   // A ticket's card and everything hanging off it on a workspace: the lines drawn there and cockpit's own from the
   // ticket to the terminals in its worktree, stopping at another ticket's card
@@ -1198,17 +1223,13 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
         const st = t && sessionOf(t)?.status;
         return st === "busy" || st === "waiting";
       });
-    const closing: Promise<unknown>[] = [];
-    let here = false;
+    // auto arrange tidies up after them, when it's on
     for (const c of list)
       for (const n of c.nodes) {
         if (n.kind !== "ticket" || n.ref === ticket || autoTried.current.has(n.id) || !over(n.ref) || active(c, groupOf(c, n.id))) continue;
         autoTried.current.add(n.id);
-        const p = closeGroup(c, n.id, false);
-        if (p) closing.push(p);
-        if (c.id === ws?.id) here = true;
+        void closeGroup(c, n.id, false);
       }
-    if (here) void Promise.all(closing).then(() => arrangeRef.current());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tracker, ticketsQ.data, terms.data, worktrees.data, list, live]);
   // the middle of what's on screen, for a new card to show up in
@@ -1701,8 +1722,21 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
           <Button size="sm" variant="ghost" onClick={() => flow.fitView({ maxZoom: 1, padding: 0.1, duration: 250 })} title="Fit every card on screen (f)">
             Fit
           </Button>
-          <Button size="sm" variant="ghost" onClick={arrange} title="Tidy this workspace: a block for each ticket (its terminals side by side) and each repo, left to right, a new row when the screen is full" className="hidden md:inline-flex">
+          <Button size="sm" variant="ghost" onClick={arrange} title="Tidy this workspace: a block for each ticket (its terminals side by side, each with its runs, changes and plan under it) and each repo, terminals at one size, left to right, a new row when the screen is full" className="hidden md:inline-flex">
             Arrange
+          </Button>
+          <Button
+            size="sm"
+            variant={autoArrange ? "default" : "ghost"}
+            onClick={() => {
+              const on = !autoArrange;
+              localStorage.setItem("canvas.autoArrange", on ? "1" : "0");
+              setAutoArrange(on);
+            }}
+            title={autoArrange ? "Auto arrange is on: the workspace is tidied each time a terminal or a ticket comes or goes. Click to leave cards where they are" : "Auto arrange is off. Click to tidy the workspace each time a terminal or a ticket comes or goes"}
+            className="hidden md:inline-flex"
+          >
+            Auto
           </Button>
           <Button size="sm" variant={recap ? "default" : "ghost"} onClick={() => (recap ? setRecap(undefined) : ws && setRecap({ ws: ws.id, since: Date.now() - 2 * 3600_000, asked: true }))} title="What the agents on this workspace did in the last two hours" className="hidden md:inline-flex">
             Recap

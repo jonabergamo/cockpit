@@ -63,7 +63,7 @@ describe("arrangeLayout", () => {
     expect([out.find((b) => b.id === "t9")!.x, out.find((b) => b.id === "t10")!.x, out.find((b) => b.id === "repo")!.x]).toEqual([0, TERM_W + BLOCK_GAP, 2 * (TERM_W + BLOCK_GAP)]);
   });
 
-  it("moves a linked note with its block, beside the card it's linked to, and the unlinked ones to a last block", () => {
+  it("hangs linked cards under the terminal they're linked to, one under the other, and the unlinked ones in a last block", () => {
     const terms = new Map<string, ArrangeTerm>([
       ["work", { ticket: "ACME-1" }],
       ["rev", { ticket: "ACME-1", review: true }],
@@ -71,11 +71,34 @@ describe("arrangeLayout", () => {
     const cards = [card("ACME-1", "ticket"), card("work", "term"), card("rev", "term"), card("spec", "note"), card("runs", "runs"), card("loose", "note")];
     // spec hangs off the reviewer; runs hangs off spec, so it follows too
     const out = arrangeLayout(cards, [{ source: "spec", target: "rev" }, { source: "runs", target: "spec" }], terms);
-    const right = TICKET_W + GAP + 2 * (TERM_W + GAP);
-    expect(at(out, "spec")).toEqual({ x: right, y: 0 });
-    expect(at(out, "runs")).toEqual({ x: right, y: 260 + GAP });
-    // the block is as tall as its lowest card, the runs card (320 high)
-    expect(at(out, "loose")).toEqual({ x: 0, y: 260 + GAP + 320 + BLOCK_GAP });
+    const rev = TICKET_W + GAP + TERM_W + GAP;
+    expect(at(out, "spec")).toEqual({ x: rev, y: TERM_H + GAP });
+    expect(at(out, "runs")).toEqual({ x: rev, y: TERM_H + GAP + 260 + GAP });
+    // the block is as tall as its lowest card, the runs card (320 high); the loose one comes after it
+    const tall = arrangeLayout(cards, [{ source: "spec", target: "rev" }, { source: "runs", target: "spec" }], terms, 0.1);
+    expect(at(tall, "loose")).toEqual({ x: 0, y: TERM_H + GAP + 260 + GAP + 320 + BLOCK_GAP });
+  });
+
+  it("gives every terminal the workspace's usual size, and a ticket card its own", () => {
+    const terms = new Map<string, ArrangeTerm>([
+      ["a", { ticket: "ACME-1" }],
+      ["b", { ticket: "ACME-1" }],
+      ["c", { ticket: "ACME-1" }],
+    ]);
+    const cards = [card("ACME-1", "ticket", { h: 120 }), card("a", "term", { w: 1500, h: 1000 }), card("b", "term", { w: 900, h: 600 }), card("c", "term", { w: 800, h: 500 })];
+    const out = arrangeLayout(cards, [], terms);
+    for (const id of ["a", "b", "c"]) expect(out.find((p) => p.id === id)).toMatchObject({ w: 900, h: 600 });
+    expect(out.find((p) => p.id === "ACME-1")).toMatchObject({ w: TICKET_W, h: TICKET_H });
+  });
+
+  it("puts the tickets with nothing open in one column after the ones that have something", () => {
+    const terms = new Map<string, ArrangeTerm>([["a", { ticket: "ACME-5" }]]);
+    const cards = [card("ACME-1", "ticket"), card("ACME-2", "ticket"), card("ACME-5", "ticket"), card("a", "term")];
+    const out = arrangeLayout(cards, [], terms, 100);
+    expect(at(out, "ACME-5")).toEqual({ x: 0, y: 0 });
+    const col = TICKET_W + GAP + TERM_W + BLOCK_GAP;
+    expect(at(out, "ACME-1")).toEqual({ x: col, y: 0 });
+    expect(at(out, "ACME-2")).toEqual({ x: col, y: TICKET_H + GAP });
   });
 
   it("puts blocks left to right and wraps to a new row when the row is as wide as the screen's shape allows", () => {
@@ -136,7 +159,7 @@ describe("arrange", () => {
     expect(pos("ACME-7")).toMatchObject({ kind: "ticket", x: 0, y: 0 });
     expect(pos("w")).toMatchObject({ x: TICKET_W + GAP, y: 0 });
     expect(pos("r")).toMatchObject({ x: TICKET_W + GAP + TERM_W + GAP, y: 0 });
-    expect(pos(note.ref)).toMatchObject({ x: TICKET_W + GAP + 2 * (TERM_W + GAP), y: 0 });
+    expect(pos(note.ref)).toMatchObject({ x: TICKET_W + GAP, y: TERM_H + GAP });
     expect(listCanvases().find((c) => c.id === there.id)!.nodes).toEqual(before);
   });
 

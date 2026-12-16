@@ -386,6 +386,19 @@ export function writeNote(node: string, text: string) {
 
 // A note goes with its file, a ticket card only leaves the canvas (the ticket stays where it is). A terminal can't
 // leave the canvas while it runs, only move to another workspace, so this only takes it off once it's closed.
+// the runs, changes and plan cards linked to this card and to nothing else
+export function panelsOnlyOf(id: string): string[] {
+  const linked = db.prepare<[string, string], { other: string }>("select case when source = ? then target else source end as other from canvas_edges where ? in (source, target)").all(id, id);
+  return linked
+    .map((e) => e.other)
+    .filter((other) => {
+      const n = nodeRow(other);
+      if (!n || !["runs", "changes", "plan"].includes(n.kind)) return false;
+      const links = db.prepare<[string, string], { c: number }>("select count(*) as c from canvas_edges where source = ? or target = ?").get(other, other)!.c;
+      return links === 1;
+    });
+}
+
 export function removeNode(id: string) {
   const n = nodeRow(id);
   if (!n) return false;
@@ -606,6 +619,8 @@ export function syncTerms(terms: TermInfo[], ticketOf: (t: TermInfo) => string |
     }
     const node = n.node ?? "local";
     if (node !== "local" && !listing.has(node)) continue;
+    // its runs, changes and plan cards show only what it did, so they go with it unless something else is linked
+    for (const id of panelsOnlyOf(n.id)) removeNode(id);
     db.prepare("delete from canvas_nodes where id = ?").run(n.id);
     placed.delete(ref);
     changed = true;
@@ -636,18 +651,26 @@ export const BLOCK_GAP = 120;
 const TERMS_PER_ROW = 3;
 const byKey = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 
-// The tidy layout of a workspace: each ticket a block (its card top left, then its terminals side by side to its
-// right, workers before reviewers and a split shell after the one it came from, three to a row), the terminals with
-// no ticket in a block for each repo or worktree, and the notes and other cards linked to a card in a block beside
-// it. What's linked to nothing goes in a last block. The blocks go left to right and on to a new row when the row is
-// full, where full is what gives the whole the screen's shape (aspect, width over height); tickets by key and then
-// repos by name. Archived cards stay where they are. Cards keep their
-// size, but for a ticket's.
+// The tidy layout of a workspace, the same rule new cards follow when they come in, so arranging never surprises:
+// - each ticket a block: its card top left, its terminals in a row to its right (workers, then reviewers, a split
+//   shell right after the one it came from, three to a row), and under each terminal the cards linked to it (its
+//   runs, changes, plan, notes), one under the other. Cards linked to the ticket card go under it.
+// - the terminals with no ticket in a block for each repo or worktree, laid out the same way
+// - the ticket cards with nothing open, in one column, after the tickets that have something
+// - what's linked to nothing in a last block, three to a row
+// Every terminal takes one size, the workspace's usual one, so the blocks line up. The blocks go left to right, on
+// to a new row when the row is full, where full is what gives the whole the screen's shape (aspect, width over
+// height); tickets by key, then repos by name. Archived cards stay where they are.
 export function arrangeLayout(cards: ArrangeCard[], edges: Pick<CanvasEdge, "source" | "target">[], terms: Map<string, ArrangeTerm>, aspect = 16 / 9): Box[] {
   const live = cards.filter((n) => !n.archived);
   const byId = new Map(live.map((n) => [n.id, n]));
   const termCard = new Map(live.filter((n) => n.kind === "term").map((n) => [n.ref, n]));
   const info = (n: ArrangeCard) => terms.get(n.ref) ?? {};
+  // the workspace's usual terminal: the middle width and the middle height of the ones here
+  const mid = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)] : 0);
+  const terminals = live.filter((n) => n.kind === "term");
+  const size = { w: Math.round(mid(terminals.map((n) => n.w))) || TERM_W, h: Math.round(mid(terminals.map((n) => n.h))) || TERM_H };
+  const sized = (n: ArrangeCard) => (n.kind === "term" ? size : n.kind === "ticket" ? { w: TICKET_W, h: TICKET_H } : { w: n.w, h: n.h });
   // a split shell sits beside the terminal it came from, when that one is here too (the first of a chain)
   const rootOf = (n: ArrangeCard) => {
     const seen = new Set([n.id]);
@@ -659,11 +682,11 @@ export function arrangeLayout(cards: ArrangeCard[], edges: Pick<CanvasEdge, "sou
     return at;
   };
   const splits = new Map<string, ArrangeCard[]>();
-  type Block = { order: [number, string]; ticket?: ArrangeCard; workers: ArrangeCard[]; reviewers: ArrangeCard[]; extras: ArrangeCard[] };
+  type Block = { order: [number, string]; ticket?: ArrangeCard; workers: ArrangeCard[]; reviewers: ArrangeCard[] };
   const blocks = new Map<string, Block>();
-  const block = (key: string, order: [number, string]) => blocks.get(key) ?? blocks.set(key, { order, workers: [], reviewers: [], extras: [] }).get(key)!;
+  const block = (key: string, order: [number, string]) => blocks.get(key) ?? blocks.set(key, { order, workers: [], reviewers: [] }).get(key)!;
   for (const n of live.filter((c) => c.kind === "ticket")) block(`ticket:${n.ref}`, [0, n.ref]).ticket = n;
-  for (const n of live.filter((c) => c.kind === "term")) {
+  for (const n of terminals) {
     const root = rootOf(n);
     if (root !== n) {
       splits.set(root.id, [...(splits.get(root.id) ?? []), n]);
@@ -673,87 +696,103 @@ export function arrangeLayout(cards: ArrangeCard[], edges: Pick<CanvasEdge, "sou
     const b = t.ticket ? block(`ticket:${t.ticket}`, [0, t.ticket]) : t.repo != null ? block(`repo:${t.repo}`, [1, t.repoName ?? t.repo]) : block("repo:?", [2, ""]);
     (t.review ? b.reviewers : b.workers).push(n);
   }
-  const ordered = [...blocks.values()].sort((a, b) => a.order[0] - b.order[0] || byKey(a.order[1], b.order[1]));
-  // notes and other cards follow the block of a card they're linked to, through other such cards too; anchor is the
-  // card in the block they hang off
-  const home = new Map<string, Block>();
-  for (const b of ordered)
-    for (const n of [b.ticket, ...b.workers, ...b.reviewers]) {
-      if (!n) continue;
-      for (const s of [n, ...(splits.get(n.id) ?? [])]) home.set(s.id, b);
-    }
+
+  // notes and other cards hang under the terminal or ticket card they're linked to, through other such cards too
   const near = new Map<string, string[]>();
   for (const e of edges) {
     near.set(e.source, [...(near.get(e.source) ?? []), e.target]);
     near.set(e.target, [...(near.get(e.target) ?? []), e.source]);
   }
-  const anchor = new Map<string, string>();
-  const queue = [...home.keys()];
+  const under = new Map<string, ArrangeCard[]>();
+  const hung = new Set<string>();
+  const heads = live.filter((n) => n.kind === "term" || n.kind === "ticket");
+  const queue = heads.map((n) => [n.id, n.id] as const);
+  for (const n of heads) hung.add(n.id);
   while (queue.length) {
-    const at = queue.shift()!;
+    const [at, head] = queue.shift()!;
     for (const id of near.get(at) ?? []) {
       const n = byId.get(id);
-      if (!n || home.has(id) || n.kind === "term" || n.kind === "ticket") continue;
-      home.set(id, home.get(at)!);
-      anchor.set(id, anchor.get(at) ?? at);
-      queue.push(id);
+      if (!n || hung.has(id)) continue;
+      hung.add(id);
+      under.set(head, [...(under.get(head) ?? []), n]);
+      queue.push([id, head]);
     }
   }
-  const loose = live.filter((n) => n.kind !== "term" && n.kind !== "ticket");
-  for (const n of loose) home.get(n.id)?.extras.push(n);
-  const rest = loose.filter((n) => !home.has(n.id));
 
-  // each block laid out from 0,0, then moved to its place in the grid
-  const extent = (boxes: Box[]) => ({ boxes, w: Math.max(...boxes.map((p) => p.x + p.w)), h: Math.max(...boxes.map((p) => p.y + p.h)) });
-  const laid: ReturnType<typeof extent>[] = [];
-  for (const b of ordered) {
-    const boxes: Box[] = [];
-    const put = (n: ArrangeCard, x: number, y: number, w = n.w, h = n.h) => boxes.push({ id: n.id, x, y, w, h });
-    if (b.ticket) put(b.ticket, 0, 0, TICKET_W, TICKET_H);
-    // the terminals side by side, workers then reviewers, a split right after the one it came from, wrapping after
-    // TERMS_PER_ROW
-    const left = b.ticket ? TICKET_W + GAP : 0;
-    const flow = [...b.workers, ...b.reviewers].flatMap((n) => [n, ...(splits.get(n.id) ?? [])]);
-    let y = 0;
-    for (let i = 0; i < flow.length; i += TERMS_PER_ROW) {
-      const row = flow.slice(i, i + TERMS_PER_ROW);
-      let x = left;
-      for (const n of row) {
-        put(n, x, y);
-        x += n.w + GAP;
-      }
-      y += Math.max(...row.map((n) => n.h)) + GAP;
+  // a card and what hangs under it, from x, y; gives the bottom of the column
+  const boxes: Box[] = [];
+  const column = (n: ArrangeCard, x: number, y: number) => {
+    const s = sized(n);
+    boxes.push({ id: n.id, x, y, ...s });
+    let bottom = y + s.h;
+    for (const c of under.get(n.id) ?? []) {
+      boxes.push({ id: c.id, x, y: bottom + GAP, w: c.w, h: c.h });
+      bottom += GAP + c.h;
     }
-    // beside what each is linked to, in a column of their own past the rest
-    const right = Math.max(...boxes.map((p) => p.x + p.w)) + GAP;
-    const rowOf = (n: ArrangeCard) => boxes.find((p) => p.id === anchor.get(n.id))?.y ?? 0;
-    let low = 0;
-    for (const n of [...b.extras].sort((p, q) => rowOf(p) - rowOf(q))) {
-      const y0 = Math.max(low, rowOf(n));
-      put(n, right, y0);
-      low = y0 + n.h + GAP;
-    }
-    laid.push(extent(boxes));
-  }
+    return { right: x + Math.max(s.w, ...(under.get(n.id) ?? []).map((c) => c.w)), bottom };
+  };
+  // each block laid out from 0,0 into its own boxes, then moved to its place in the grid
+  type Laid = { boxes: Box[]; w: number; h: number };
+  const lay = (draw: () => void): Laid => {
+    const from = boxes.length;
+    draw();
+    const own = boxes.splice(from);
+    return { boxes: own, w: Math.max(...own.map((p) => p.x + p.w)), h: Math.max(...own.map((p) => p.y + p.h)) };
+  };
+  const ordered = [...blocks.values()].sort((a, b) => a.order[0] - b.order[0] || byKey(a.order[1], b.order[1]));
+  const open = ordered.filter((b) => b.workers.length || b.reviewers.length);
+  const idle = ordered.filter((b) => !b.workers.length && !b.reviewers.length && b.ticket).map((b) => b.ticket!);
+  const laid: Laid[] = [];
+  for (const b of open)
+    laid.push(
+      lay(() => {
+        let left = 0;
+        if (b.ticket) left = column(b.ticket, 0, 0).right + GAP;
+        const flow = [...b.workers, ...b.reviewers].flatMap((n) => [n, ...(splits.get(n.id) ?? [])]);
+        let y = 0;
+        for (let i = 0; i < flow.length; i += TERMS_PER_ROW) {
+          let x = left;
+          let low = y;
+          for (const n of flow.slice(i, i + TERMS_PER_ROW)) {
+            const c = column(n, x, y);
+            x = c.right + GAP;
+            low = Math.max(low, c.bottom);
+          }
+          y = low + GAP;
+        }
+      }),
+    );
+  // the tickets with nothing open, in one column
+  if (idle.length)
+    laid.push(
+      lay(() => {
+        let y = 0;
+        for (const t of idle) y = column(t, 0, y).bottom + GAP;
+      }),
+    );
   // what's linked to nothing, three to a row
-  if (rest.length) {
-    const boxes: Box[] = [];
-    let y = 0;
-    for (let i = 0; i < rest.length; i += 3) {
-      const row = rest.slice(i, i + 3);
-      let x = 0;
-      for (const n of row) {
-        boxes.push({ id: n.id, x, y, w: n.w, h: n.h });
-        x += n.w + GAP;
-      }
-      y += Math.max(...row.map((n) => n.h)) + GAP;
-    }
-    laid.push(extent(boxes));
-  }
+  const rest = live.filter((n) => !hung.has(n.id));
+  if (rest.length)
+    laid.push(
+      lay(() => {
+        let y = 0;
+        for (let i = 0; i < rest.length; i += 3) {
+          let x = 0;
+          let low = y;
+          for (const n of rest.slice(i, i + 3)) {
+            const c = column(n, x, y);
+            x = c.right + GAP;
+            low = Math.max(low, c.bottom);
+          }
+          y = low + GAP;
+        }
+      }),
+    );
+  if (!laid.length) return [];
   // left to right, a new row when the row is full: full is the width that gives the whole the shape of the screen
   // asking (the view is fitted to it afterwards), and on a tie the wider one
   const rowsAt = (width: number) => {
-    const rows: (typeof laid)[] = [];
+    const rows: Laid[][] = [];
     let used = Infinity;
     for (const b of laid) {
       if (used + BLOCK_GAP + b.w > width) rows.push([]), (used = -BLOCK_GAP);
@@ -762,7 +801,7 @@ export function arrangeLayout(cards: ArrangeCard[], edges: Pick<CanvasEdge, "sou
     }
     return rows;
   };
-  const shape = (rows: (typeof laid)[]) => {
+  const shape = (rows: Laid[][]) => {
     const w = Math.max(...rows.map((r) => r.reduce((s, b) => s + b.w, 0) + BLOCK_GAP * (r.length - 1)));
     const h = rows.reduce((s, r) => s + Math.max(...r.map((b) => b.h)), 0) + BLOCK_GAP * (rows.length - 1);
     return w / h;
@@ -771,7 +810,7 @@ export function arrangeLayout(cards: ArrangeCard[], edges: Pick<CanvasEdge, "sou
   const widths = new Set<number>();
   for (let i = 0; i < laid.length; i++)
     for (let j = i, w = -BLOCK_GAP; j < laid.length; j++) widths.add((w += BLOCK_GAP + laid[j].w));
-  let best: (typeof laid)[] = [];
+  let best: Laid[][] = [];
   let off = Infinity;
   for (const width of [...widths].sort((a, b) => b - a)) {
     if (width < Math.max(...laid.map((b) => b.w))) continue;
@@ -803,6 +842,8 @@ export function arrange(
   isReview: (t: TermInfo) => boolean = () => false,
   repoOf: (t: TermInfo) => { key: string; name: string } = repoOfCwd,
   aspect?: number,
+  // how tall the cards that grow with what they show really are on screen, by card id
+  heights: Record<string, number> = {},
 ) {
   if (!canvasRow(canvas)) throw new Error("No such workspace");
   const byId = new Map(terms.map((t) => [t.id, t]));
@@ -816,7 +857,7 @@ export function arrange(
     }
     for (const key of new Set([...info.values()].flatMap((t) => (t.ticket ? [t.ticket] : [])))) if (!refRow("ticket", key)) place(canvas, "ticket", key, TICKET_W, TICKET_H);
     const boxes = arrangeLayout(
-      rowsOf(canvas).map((r) => ({ id: r.id, kind: r.kind, ref: r.ref, w: r.w, h: r.h, archived: r.archived })),
+      rowsOf(canvas).map((r) => ({ id: r.id, kind: r.kind, ref: r.ref, w: r.w, h: r.kind !== "term" && Number.isFinite(heights[r.id]) && heights[r.id] > 0 ? Math.round(heights[r.id]) : r.h, archived: r.archived })),
       edgesOf(canvas),
       info,
       aspect,

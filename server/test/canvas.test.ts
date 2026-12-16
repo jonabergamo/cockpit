@@ -98,6 +98,19 @@ describe("terminals", () => {
     syncTerms([term("other", { node: "linux" })]);
     expect(onCanvas("Main").nodes.map((n) => n.ref)).toEqual(["other"]);
   });
+
+  it("takes a closed terminal's own runs and changes cards with it, and leaves one something else is linked to", () => {
+    syncTerms([term("a"), term("b")]);
+    const main = listCanvases()[0];
+    const cardOf = (ref: string) => onCanvas("Main").nodes.find((n) => n.ref === ref)!.id;
+    const runs = addRuns(main.id, undefined, cardOf("a")).node;
+    const changes = addChanges(main.id, undefined, cardOf("a")).node;
+    addEdge(main.id, cardOf("b"), changes.id);
+    syncTerms([term("b")]);
+    const left = onCanvas("Main").nodes.map((n) => n.id);
+    expect(left).not.toContain(runs.id);
+    expect(left).toContain(changes.id);
+  });
 });
 
 describe("tickets and lines", () => {
