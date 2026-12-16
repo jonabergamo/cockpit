@@ -36,7 +36,7 @@ import { useLiveSessions } from "../lib/live";
 import { liveSrc, recording } from "../lib/liveRun";
 import { middleOf, openScreen, screenGroup, useScreens } from "../lib/screens";
 import { folded, linkedTo, ticketGroup, withFolded } from "./canvas/group";
-import { useAppConfig, usePrs, useRuns, useTickets, useWorktrees, type Job } from "../lib/queries";
+import { useAppConfig, useRuns, useTickets, useWorktrees, type Job } from "../lib/queries";
 import { termPrefs, useCopyOnSelect } from "../lib/termPrefs";
 import { useTerms } from "../pages/Terminals";
 import { AwayPanel } from "./canvas/AwayPanel";
@@ -1179,19 +1179,15 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
   };
 
   // Tickets whose work is over close on their own, with their terminals and cards: released, closed or done for
-  // the sprint (awaiting QA, QA) in the tracker, with no PR of theirs still open. Not while one of their terminals
-  // is working or waiting on you, nor the ticket you just opened; the workspace is tidied afterwards.
-  const prsQ = usePrs();
+  // the sprint (awaiting QA, QA) in the tracker. Not while one of their terminals is working or waiting on you, nor
+  // the ticket you just opened; the workspace is tidied afterwards.
   const autoTried = useRef(new Set<string>());
   useEffect(() => {
-    if (!tracker || !ticketsQ.data || !prsQ.data || !terms.data || !worktrees.data || !list.length) return;
+    if (!tracker || !ticketsQ.data || !terms.data || !worktrees.data || !list.length) return;
     const mine = [...ticketsQ.data.tickets, ...(ticketsQ.data.epics ?? [])] as Ticket[];
-    const prs = prsQ.data.mine ?? [];
     const over = (key: string) => {
       const t = mine.find((x) => x.key === key) ?? qc.getQueryData<Ticket | null>(["ticket-lookup", key]) ?? undefined;
-      const ofIt = prs.filter((p) => p.ticket === key);
-      if (ofIt.some((p) => p.state === "OPEN")) return false;
-      // released, or done for the sprint: QA and the step before it count, the PR being merged by then
+      // released, or done for the sprint: awaiting QA, QA and on. Its PR may stay open (a draft) until the deploy.
       return !!t && (!!t.finished || t.statusCategory === "done" || /^done$/i.test(t.status));
     };
     const active = (c: CanvasInfo, ids: string[]) =>
@@ -1212,7 +1208,7 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
       }
     if (here) void Promise.all(closing).then(() => arrangeRef.current());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tracker, ticketsQ.data, prsQ.data, terms.data, worktrees.data, list, live]);
+  }, [tracker, ticketsQ.data, terms.data, worktrees.data, list, live]);
   // the middle of what's on screen, for a new card to show up in
   const centre = (w: number, h: number) => {
     const r = wrap.current?.getBoundingClientRect();
