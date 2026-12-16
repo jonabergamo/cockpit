@@ -93,12 +93,7 @@ const remember = <K extends keyof typeof last>(key: K, v: PullRequest[]) => {
 };
 
 // the code host's PRs, with whoever a review source put on them added to their reviewers
-export const myPrs = async (fresh = false): Promise<PullRequest[]> => {
-  const prs = remember("prs", await prsWithReviewers(fresh));
-  // a PR opened for a ticket moves it on in the tracker; loaded late, as ticketFlow asks this file for the tracker
-  void import("./ticketFlow.ts").then((m) => m.prsSeen(prs)).catch(() => {});
-  return prs;
-};
+export const myPrs = async (fresh = false): Promise<PullRequest[]> => remember("prs", await prsWithReviewers(fresh));
 async function prsWithReviewers(fresh: boolean): Promise<PullRequest[]> {
   const prs = (await codeHost()?.myPrs(fresh)) ?? [];
   const sources = reviewSources().filter((s) => s.reviewersOf);

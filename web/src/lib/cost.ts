@@ -28,7 +28,7 @@ export interface SettingsRes {
     handoff: { keepDays: number };
     panels: { waitMinutes: number };
     terminals: { statusLine: "card" | "claude"; voiceSend: boolean };
-    ticketFlow: { on: boolean; startStatus: string; prStatus: string };
+    ticketFlow: { on: boolean; startStatus: string };
     budget: { perTicketUSD: number; perTicketMTokens: number; warnPct: number };
     weekly: { on: boolean; day: number; hour: number };
     retro: { on: boolean };

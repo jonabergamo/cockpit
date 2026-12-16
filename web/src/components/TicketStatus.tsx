@@ -58,14 +58,13 @@ export function TicketFlowSection() {
     <section className="bg-panel border border-line rounded-lg p-4 space-y-3">
       <div>
         <h2 className="font-semibold">Tickets in the tracker</h2>
-        <p className="text-[13px] text-muted mt-0.5">Move your tickets on as the work goes, only ever forward. A ticket done for the sprint stays where it is.</p>
+        <p className="text-[13px] text-muted mt-0.5">Move a ticket on when an agent starts on it, only ever forward. A ticket done for the sprint stays where it is, and later steps are left to the tracker.</p>
       </div>
       <label className="flex items-center gap-2 text-[13px]">
         <input type="checkbox" checked={f.on} onChange={(e) => void save({ ticketFlow: { ...f, on: e.target.checked } })} />
-        Move tickets in the tracker on their own
+        Move tickets in the tracker when work starts
       </label>
       {pick("When an agent starts on one", f.startStatus, (v) => void save({ ticketFlow: { ...f, startStatus: v } }))}
-      {pick("When its PR is ready for review", f.prStatus, (v) => void save({ ticketFlow: { ...f, prStatus: v } }))}
       <p className="text-[12px] text-faint">Starting on a ticket nobody has also assigns it to you. The status on a ticket card or on Tickets moves it by hand.</p>
     </section>
   );
