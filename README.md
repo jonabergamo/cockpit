@@ -170,6 +170,19 @@ On macOS it builds `~/Applications/cockpit.app`. On Linux it adds cockpit to the
 
 Settings → Setup has **Cockpit tools for Claude**, which adds cockpit's MCP server to Claude Code (`claude mcp add --scope user cockpit ...`), and the `cockpit-lead` skill. With both installed, **Lead** on the Board opens a Claude session in your repo that can see the Board, queue tasks, read a worker's screen and reply to it. It can also lay out the canvas around a worker, for example by putting a Codex reviewer beside a risky change. It never merges anything, and it asks you before approving anything risky. The tools talk to cockpit on `127.0.0.1`, or on `COCKPIT_URL` if you set it.
 
+### The pilot, by voice (optional)
+
+The microphone at the top left of every screen opens the pilot: one Claude session you talk to that runs the rest for you. It needs the cockpit tools above. Each thing you say is cut at the pause after it, transcribed by the same local Whisper the Meetings plugin sets up, and typed into the pilot. The pilot sees every terminal and worker through cockpit's MCP tools. It makes tickets in your tracker, starts the work as workers in their own worktrees, answers a worker for you when the answer is clear, and asks you when it's your call. It never merges, deletes or pushes on its own. Cockpit tells it when a worker finishes or starts waiting, so it can act or tell you. It answers through its `say` tool: the answer shows beside the microphone and, with the speaker on, is read out loud. You can also type to it from the panel under the microphone.
+
+For a natural local voice, install [Piper](https://github.com/OHF-Voice/piper1-gpl) in `~/.local/share/cockpit-piper` and put a voice in its `voices/` folder (Brazilian Portuguese is picked first; `COCKPIT_PIPER_VOICE` names another). Without it, the browser's own voice is used:
+
+```sh
+uv venv -p 3.12 ~/.local/share/cockpit-piper && VIRTUAL_ENV=~/.local/share/cockpit-piper uv pip install piper-tts
+cd ~/.local/share/cockpit-piper && mkdir -p voices && cd voices && ../bin/python -m piper.download_voices pt_BR-faber-medium
+```
+
+While the microphone is on, the quick answers' Ollama model is let go after each use, so Whisper keeps the GPU and hears you in under a second.
+
 ### Recording runs (optional)
 
 Settings → Board and automation has **Install the hook**. It adds a `PostToolUse` and `PostToolUseFailure` hook for Bash to `~/.claude/settings.json`, leaving your other hooks alone. From then on, the tests, lint, typechecks, audits and E2E runs that Claude runs show on Runs. **Remove** takes it out again. The same settings say which commands count as which kind of run.

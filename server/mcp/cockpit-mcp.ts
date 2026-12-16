@@ -128,6 +128,22 @@ server.registerTool(
   { description: "A ticket from the tracker in use, by its key: summary, status, type, link, parent, description, acceptance criteria and comments, as plain text.", inputSchema: { key: z.string() } },
   wrap(({ key }: { key: string }) => call("GET", `/tickets/${encodeURIComponent(key)}/detail`)),
 );
+server.registerTool(
+  "create_ticket",
+  {
+    description: "Create a ticket in the tracker in use and get its key back. A short summary; a description saying what's wrong or wanted and what done means; type (Bug, Story, Task...) and parent (an epic's key) when known.",
+    inputSchema: { summary: z.string(), description: z.string().optional(), type: z.string().optional(), parent: z.string().optional() },
+  },
+  wrap((a: { summary: string; description?: string; type?: string; parent?: string }) => call("POST", "/tickets/new", a)),
+);
+server.registerTool(
+  "say",
+  {
+    description: "Talk to the user, who works with cockpit's pilot by voice: the text shows in cockpit and is read out loud. One to three short spoken sentences in the user's language, no markdown, links, paths or ids.",
+    inputSchema: { text: z.string() },
+  },
+  wrap(({ text }: { text: string }) => call("POST", "/pilot/say", { text })),
+);
 
 server.registerTool("list_tasks", { description: "Every task cockpit has queued or run, newest first, with status, worktree, session and group.", inputSchema: {} }, wrap(() => call("GET", "/tasks")));
 

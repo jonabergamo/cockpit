@@ -29,6 +29,7 @@ import { agents } from "./routes/agents.ts";
 import { canvasRoutes, startCanvas } from "./routes/canvas.ts";
 import { scheduleRoutes } from "./routes/schedules.ts";
 import { dictateRoutes } from "./routes/dictate.ts";
+import { pilotRoutes } from "./routes/pilot.ts";
 import { dayRoutes } from "./routes/day.ts";
 import { startRelays } from "./relay.ts";
 import { startSendingFailures } from "./sendFailures.ts";
@@ -312,6 +313,7 @@ const api = new Hono()
   .route("/canvas", canvasRoutes)
   .route("/schedules", scheduleRoutes)
   .route("/dictate", dictateRoutes)
+  .route("/pilot", pilotRoutes)
   .route("/day", dayRoutes)
   .route("/", work);
 

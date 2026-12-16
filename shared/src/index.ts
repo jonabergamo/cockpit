@@ -475,6 +475,8 @@ export interface DayActivity {
 
 export type ServerEvent =
   | { type: "sessions"; sessions: Session[] }
+  // something said to or by the pilot, or what cockpit told it
+  | { type: "pilot"; line: { at: number; who: "you" | "pilot" | "cockpit"; text: string } }
   | { type: "session.update"; session: Session }
   | { type: "entries"; sessionId: string; agentId?: string; entries: Entry[] }
   | { type: "workflow"; run: WorkflowRun }
