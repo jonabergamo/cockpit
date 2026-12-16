@@ -191,3 +191,18 @@ describe("reviewersOn", () => {
     expect([...reviewersOn(ws.id)].sort()).toEqual(["b", "c"]);
   });
 });
+
+describe("terminal size from the screen", () => {
+  beforeEach(() => db.exec("delete from settings where key = 'canvas.termSize'"));
+
+  it("makes terminals most of the canvas a screen shows, ignores a phone's, and arranges to it", async () => {
+    const { sizeForScreen, termSize } = await import("../src/canvas.ts");
+    expect(termSize()).toEqual({ w: TERM_W, h: TERM_H });
+    expect(sizeForScreen(400, 800)).toEqual({ w: TERM_W, h: TERM_H });
+    const big = sizeForScreen(2400, 1300);
+    expect(big).toEqual({ w: 1488, h: 1066 });
+    expect(termSize()).toEqual(big);
+    const out = arrangeLayout([card("a", "term")], [], new Map(), 16 / 9, big);
+    expect(out[0]).toMatchObject({ w: 1488, h: 1066 });
+  });
+});

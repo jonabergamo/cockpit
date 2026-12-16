@@ -127,6 +127,11 @@ export const canvasRoutes = new Hono()
     return c.json({ ok: true });
   })
   // the workspace tidied: a block for each ticket and each repo, in rows shaped like the screen asking, as one change
+  // the size of the canvas on the screen it's used on, which sets how big terminal cards are
+  .post("/screen", async (c) => {
+    const b = await c.req.json<{ w?: number; h?: number }>().catch(() => ({}) as { w?: number; h?: number });
+    return c.json(canvas.sizeForScreen(Number(b.w), Number(b.h)));
+  })
   .post("/:id/arrange", async (c) => {
     const b = await c.req.json<{ by?: string; aspect?: number; heights?: Record<string, number> }>().catch(() => ({}) as { by?: string; aspect?: number; heights?: Record<string, number> });
     try {

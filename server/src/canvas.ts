@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { CanvasEdge, CanvasInfo, CanvasNode, CanvasRelay, PanelPart, RelayLogEntry, RelayStatus, TermInfo } from "@cockpit/shared";
 import { paths } from "./config.ts";
 import { db } from "./db.ts";
+import { readRow, writeRow } from "./settings.ts";
 
 db.exec(`
   create table if not exists canvases (
@@ -79,6 +80,17 @@ if (!db.prepare<[], { name: string }>("pragma table_info(canvas_nodes)").all().s
 
 export const TERM_W = 720;
 export const TERM_H = 440;
+// The size a terminal card takes, from the screen cockpit is used on: most of what the canvas shows at full size, so
+// a terminal reads well without zooming. TERM_W x TERM_H until a screen has said how big it is.
+export const termSize = (): { w: number; h: number } => readRow<{ w: number; h: number }>("canvas.termSize") ?? { w: TERM_W, h: TERM_H };
+export function sizeForScreen(width: number, height: number) {
+  // a phone's or a small window's say nothing about the screen you work on
+  if (!(width >= 900 && height >= 500)) return termSize();
+  const clamp = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)));
+  const size = { w: clamp(width * 0.62, TERM_W, 2200), h: clamp(height * 0.82, TERM_H, 1500) };
+  writeRow("canvas.termSize", size);
+  return size;
+}
 export const NOTE_W = 320;
 export const NOTE_H = 260;
 export const TICKET_W = 340;
@@ -289,7 +301,7 @@ export function unarchive(head: string) {
   const h = nodeRow(head);
   const a = h?.archived ? (JSON.parse(h.archived) as Archived) : undefined;
   db.transaction(() => {
-    if (h && a?.head === head) db.prepare("update canvas_nodes set w = ?, h = ? where id = ?").run(a.w ?? TERM_W, a.h ?? TERM_H, head);
+    if (h && a?.head === head) db.prepare("update canvas_nodes set w = ?, h = ? where id = ?").run(a.w ?? termSize().w, a.h ?? termSize().h, head);
     db.prepare("update canvas_nodes set archived = null where json_extract(archived, '$.head') = ?").run(head);
   })();
   return !!h;
@@ -338,7 +350,7 @@ export function moveGroup(canvas: string, ids: string[], at?: At) {
     .map(strip);
 }
 
-export const placeTerm = (canvas: string, term: string, at?: At) => placeOne(canvas, "term", term, TERM_W, TERM_H, at);
+export const placeTerm = (canvas: string, term: string, at?: At) => placeOne(canvas, "term", term, termSize().w, termSize().h, at);
 export const placeTicket = (canvas: string, key: string, at?: At) => placeOne(canvas, "ticket", key.trim().toUpperCase(), TICKET_W, TICKET_H, at);
 export const ticketCard = (key: string) => {
   const n = refRow("ticket", key);
@@ -633,7 +645,7 @@ export function syncTerms(terms: TermInfo[], ticketOf: (t: TermInfo) => string |
     const ticket = key ? refRow("ticket", key) : undefined;
     const beside = t.parent ? placed.get(t.parent) : ticket;
     const canvas = beside?.canvas ?? (isReview(t) ? reviewsCanvas() : to);
-    const n = place(canvas, "term", t.id, TERM_W, TERM_H, beside && { x: beside.x + beside.w + GAP, y: beside.y });
+    const n = place(canvas, "term", t.id, termSize().w, termSize().h, beside && { x: beside.x + beside.w + GAP, y: beside.y });
     setNode.run(t.node ?? "local", n.id);
     placed.set(t.id, { ...n, canvas, fit: null, archived: null, node: t.node ?? "local" });
     changed = true;
@@ -658,10 +670,11 @@ const byKey = (a: string, b: string) => a.localeCompare(b, undefined, { numeric:
 // - the terminals with no ticket in a block for each repo or worktree, laid out the same way
 // - the ticket cards with nothing open, in one column, after the tickets that have something
 // - what's linked to nothing in a last block, three to a row
-// Every terminal takes one size, the workspace's usual one, so the blocks line up. The blocks go left to right, on
+// Every terminal takes one size, the one for the screen (or the workspace's usual one before a screen said), so the
+// blocks line up. The blocks go left to right, on
 // to a new row when the row is full, where full is what gives the whole the screen's shape (aspect, width over
 // height); tickets by key, then repos by name. Archived cards stay where they are.
-export function arrangeLayout(cards: ArrangeCard[], edges: Pick<CanvasEdge, "source" | "target">[], terms: Map<string, ArrangeTerm>, aspect = 16 / 9): Box[] {
+export function arrangeLayout(cards: ArrangeCard[], edges: Pick<CanvasEdge, "source" | "target">[], terms: Map<string, ArrangeTerm>, aspect = 16 / 9, termAt?: { w: number; h: number }): Box[] {
   const live = cards.filter((n) => !n.archived);
   const byId = new Map(live.map((n) => [n.id, n]));
   const termCard = new Map(live.filter((n) => n.kind === "term").map((n) => [n.ref, n]));
@@ -669,7 +682,7 @@ export function arrangeLayout(cards: ArrangeCard[], edges: Pick<CanvasEdge, "sou
   // the workspace's usual terminal: the middle width and the middle height of the ones here
   const mid = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)] : 0);
   const terminals = live.filter((n) => n.kind === "term");
-  const size = { w: Math.round(mid(terminals.map((n) => n.w))) || TERM_W, h: Math.round(mid(terminals.map((n) => n.h))) || TERM_H };
+  const size = termAt ?? { w: Math.round(mid(terminals.map((n) => n.w))) || TERM_W, h: Math.round(mid(terminals.map((n) => n.h))) || TERM_H };
   const sized = (n: ArrangeCard) => (n.kind === "term" ? size : n.kind === "ticket" ? { w: TICKET_W, h: TICKET_H } : { w: n.w, h: n.h });
   // a split shell sits beside the terminal it came from, when that one is here too (the first of a chain)
   const rootOf = (n: ArrangeCard) => {
@@ -861,6 +874,7 @@ export function arrange(
       edgesOf(canvas),
       info,
       aspect,
+      readRow("canvas.termSize") ? termSize() : undefined,
     );
     saveLayout(canvas, boxes);
     return boxes;

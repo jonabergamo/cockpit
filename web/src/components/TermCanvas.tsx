@@ -1134,21 +1134,53 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
   // on screen
   // the cards that grow with what they show are as tall as they are on screen, not as they were saved
   const shownHeights = () => Object.fromEntries(flow.getNodes().flatMap((n) => (n.type !== "term" && n.measured?.height ? [[n.id, n.measured.height]] : [])));
-  const arrange = () => {
+  // A card that grows with what it shows (changes, runs) can still be loading when it's measured: once they've
+  // settled, it's tidied again if any came out a different height
+  const tidy = (fit: boolean, again = true) => {
     const cur = wsRef.current;
     if (!cur) return;
     const r = wrap.current?.getBoundingClientRect();
     const aspect = r && r.width > 0 && r.height > 0 ? r.width / r.height : undefined;
+    const heights = shownHeights();
     guard(
-      api.post(`/canvas/${cur.id}/arrange`, { by: tabId, aspect, heights: shownHeights() }).then(async () => {
+      api.post(`/canvas/${cur.id}/arrange`, { by: tabId, aspect, heights }).then(async () => {
         await refresh();
-        requestAnimationFrame(() => flow.fitView({ maxZoom: 1, padding: 0.1, duration: 250 }));
+        if (fit) requestAnimationFrame(() => flow.fitView({ maxZoom: 1, padding: 0.1, duration: 250 }));
+        if (again)
+          setTimeout(() => {
+            const now = shownHeights();
+            if (wsRef.current?.id === cur.id && Object.entries(now).some(([id, h]) => Math.abs(h - (heights[id] ?? h)) > 12)) tidy(false, false);
+          }, 2000);
       }),
     );
   };
+  const arrange = () => tidy(true);
   const arrangeRef = useRef(arrange);
   arrangeRef.current = arrange;
+  const tidyRef = useRef(tidy);
+  tidyRef.current = tidy;
   useEffect(() => setArranger(() => arrangeRef.current()), []);
+  // The canvas's size on this screen sets how big terminals are: told to the server once it settles, and with auto
+  // arrange on, the workspace is tidied to the new size
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const tell = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const r = wrap.current?.getBoundingClientRect();
+        if (!r || r.width < 900 || r.height < 500) return;
+        const key = `${Math.round(r.width / 50)}x${Math.round(r.height / 50)}`;
+        if (localStorage.getItem("canvas.screen") === key) return;
+        api.post<{ w: number; h: number }>("/canvas/screen", { w: r.width, h: r.height }).then(() => {
+          localStorage.setItem("canvas.screen", key);
+          if (localStorage.getItem("canvas.autoArrange") !== "0") tidyRef.current(false);
+        }, () => {});
+      }, 1500);
+    };
+    tell();
+    window.addEventListener("resize", tell);
+    return () => (clearTimeout(t), window.removeEventListener("resize", tell));
+  }, []);
   // Auto arrange: when a terminal or a ticket comes onto the workspace or leaves it (an agent starts, a ticket
   // closes), it's tidied the same way, without moving the view. Notes and cards you add or drag stay put until then.
   const [autoArrange, setAutoArrange] = useState(() => localStorage.getItem("canvas.autoArrange") !== "0");
@@ -1165,9 +1197,7 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
     if (localStorage.getItem(seen) === cardsKey) return;
     const t = setTimeout(() => {
       localStorage.setItem(seen, cardsKey);
-      const r = wrap.current?.getBoundingClientRect();
-      const aspect = r && r.width > 0 && r.height > 0 ? r.width / r.height : undefined;
-      guard(api.post(`/canvas/${ws.id}/arrange`, { by: tabId, aspect, heights: shownHeights() }).then(refresh));
+      tidy(false);
     }, 700);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
