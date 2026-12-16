@@ -1178,9 +1178,9 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
     });
   };
 
-  // Tickets whose work is over close on their own, with their terminals and cards: released or closed in the
-  // tracker, or done with a PR merged and none still open. Not while one of their terminals is working or waiting
-  // on you, nor the ticket you just opened; the workspace is tidied afterwards.
+  // Tickets whose work is over close on their own, with their terminals and cards: released, closed or done for
+  // the sprint (awaiting QA, QA) in the tracker, with no PR of theirs still open. Not while one of their terminals
+  // is working or waiting on you, nor the ticket you just opened; the workspace is tidied afterwards.
   const prsQ = usePrs();
   const autoTried = useRef(new Set<string>());
   useEffect(() => {
@@ -1191,8 +1191,8 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
       const t = mine.find((x) => x.key === key) ?? qc.getQueryData<Ticket | null>(["ticket-lookup", key]) ?? undefined;
       const ofIt = prs.filter((p) => p.ticket === key);
       if (ofIt.some((p) => p.state === "OPEN")) return false;
-      const done = !!t && (t.finished ?? (t.statusCategory === "done" || /^done$/i.test(t.status)));
-      return done || (ofIt.some((p) => p.state === "MERGED") && !!t && t.statusCategory === "done");
+      // released, or done for the sprint: QA and the step before it count, the PR being merged by then
+      return !!t && (!!t.finished || t.statusCategory === "done" || /^done$/i.test(t.status));
     };
     const active = (c: CanvasInfo, ids: string[]) =>
       c.nodes.some((n) => {
