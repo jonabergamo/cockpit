@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 // A recording run's screen as it happens: a fresh picture from src twice a second (its live.jpg, or what a plugin
 // serves for a simulator), cropped to where anything has been on it (the device in the middle of the screen), and
 // only ever grown so the view holds still. Used on a run's page and on the canvas.
-export function LiveView({ src, className = "", tall = "max-h-[70vh]" }: { src: string; className?: string; tall?: string }) {
+export function LiveView({ src, className = "", tall = "max-h-[70vh]", onAspect }: { src: string; className?: string; tall?: string; onAspect?: (ratio: number) => void }) {
+  const aspect = useRef(onAspect);
+  aspect.current = onAspect;
   const view = useRef<HTMLCanvasElement>(null);
   const box = useRef<{ x0: number; y0: number; x1: number; y1: number } | undefined>(undefined);
   const [shown, setShown] = useState(false);
@@ -38,6 +40,8 @@ export function LiveView({ src, className = "", tall = "max-h-[70vh]" }: { src: 
           c.height = sh;
           c.getContext("2d")!.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
           setShown(true);
+          // the shape of what's on screen, for a card that fits it
+          if (sw > 0 && sh > 0) aspect.current?.(sw / sh);
         }
         timer = setTimeout(next, 500);
       };

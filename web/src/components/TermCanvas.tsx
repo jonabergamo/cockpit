@@ -51,7 +51,7 @@ import { useFit } from "./canvas/fit";
 import { LinkEdge, Ports } from "./canvas/LinkEdge";
 import { RunsCard, type RunsCardNode, type RunsFrom } from "./canvas/RunsCard";
 import { PlanCard, type PlanCardNode, type PlanFrom } from "./canvas/PlanCard";
-import { SCREEN_H, SCREEN_W, ScreenCard, type ScreenCardNode } from "./canvas/ScreenCard";
+import { ScreenCard, screenSize, type ScreenCardNode } from "./canvas/ScreenCard";
 import { TicketCard, type TicketCardNode } from "./canvas/TicketCard";
 import { SpawnMenu, type SpawnKind, type SpawnOption } from "./canvas/SpawnMenu";
 import { TicketPicker } from "./canvas/TicketPicker";
@@ -731,6 +731,7 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
   const [finding, setFinding] = useState(false);
   const [keysShown, setKeysShown] = useState(false);
   const [tones, setTones] = useState<Record<string, CardTone | undefined>>({});
+  const [aspects, setAspects] = useState<Record<string, number>>({});
   const [mapShown, setMapShown] = useState(readMap);
   const toggleMap = () =>
     setMapShown((v) => {
@@ -956,14 +957,15 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
         const rc = old.get(s.card.id);
         const at = rc?.position ?? { x: s.card.x, y: s.card.y };
         const w = rc?.measured?.width ?? s.card.w;
-        const right = { x: at.x + w + 40, y: at.y, w: SCREEN_W, h: SCREEN_H };
-        const spot = clash(right) && !clash({ ...right, x: at.x - SCREEN_W - 40 }) ? { x: at.x - SCREEN_W - 40, y: at.y } : { x: right.x, y: right.y };
-        out.push({ id: `screen-${s.card.id}`, type: "screen", position: spot, width: SCREEN_W, height: SCREEN_H, draggable: false, deletable: false, data: { runId: s.runId, name: s.name, src: s.src, recording: s.recording } });
+        const size = screenSize(aspects[s.runId]);
+        const right = { x: at.x + w + 40, y: at.y, ...size };
+        const spot = clash(right) && !clash({ ...right, x: at.x - size.w - 40 }) ? { x: at.x - size.w - 40, y: at.y } : { x: right.x, y: right.y };
+        out.push({ id: `screen-${s.card.id}`, type: "screen", position: spot, width: size.w, height: size.h, draggable: false, deletable: false, data: { runId: s.runId, name: s.name, src: s.src, recording: s.recording } });
       }
       return out;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ws, byId, live, fresh, links, worktrees.data, screens, setNodes]);
+  }, [ws, byId, live, fresh, links, worktrees.data, screens, aspects, setNodes]);
 
   // each workspace opens where you left it, or fitted the first time
   const shownWs = useRef<string>(undefined);
@@ -1600,6 +1602,8 @@ function Board({ focus, ticket, switcher, screen }: { focus?: string; ticket?: s
     setup: (ticketNode, kind) => setupTicket(ticketNode, kind).catch((e) => setErr(e)),
     fail: setErr,
     tone: (node, tone) => setTones((t) => (t[node] === tone ? t : { ...t, [node]: tone })),
+    // only a real change of shape resizes the card, not the crop growing a pixel
+    screenAspect: (run, ratio) => setAspects((a) => (a[run] && Math.abs(a[run] - ratio) / a[run] < 0.05 ? a : { ...a, [run]: ratio })),
     fit: (node) => {
       const cur = wsRef.current;
       const n = nodesRef.current.find((x) => x.id === node);

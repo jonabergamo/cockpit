@@ -2,7 +2,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { AutomationSettings } from "../components/AutomationSettings";
 import { FontSection } from "../components/FontSettings";
-import { TerminalSection } from "../components/TerminalSettings";
+import { RecordingSection, TerminalSection } from "../components/TerminalSettings";
 import { TicketFlowSection } from "../components/TicketStatus";
 import { MachinesSection } from "../components/Machines";
 import { PluginsSection, ScreensSection } from "../components/PluginSettings";
@@ -79,6 +79,7 @@ export function SettingsPage() {
         </section>
       )}
       {tab === "general" && <TerminalSection />}
+      {tab === "general" && <RecordingSection />}
       {tab === "general" && <TicketFlowSection />}
       {tab === "general" && <FontSection />}
       {tab === "automation" && (

@@ -32,7 +32,7 @@ const schema = z.object({
   agents: z.record(z.string(), z.object({ bin: z.string().optional() })).default({}),
   // `cockpit run --record`: the virtual screen the command's browser opens on, and the Chromium that shows its
   // output beside it; empty finds one (on the PATH, or the one Playwright installed)
-  record: z.object({ screen: z.string().regex(/^\d{3,4}x\d{3,4}$/).default("1600x1000"), browser: z.string().default("") }).prefault({}),
+  record: z.object({ screen: z.string().regex(/^\d{3,4}x\d{3,4}$/).default("2880x1800"), browser: z.string().default("") }).prefault({}),
   repo: z
     .object({
       path: pathOr(""),

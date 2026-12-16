@@ -29,6 +29,7 @@ export interface SettingsRes {
     panels: { waitMinutes: number };
     terminals: { statusLine: "card" | "claude"; voiceSend: boolean };
     ticketFlow: { on: boolean; startStatus: string };
+    recording: { output: "auto" | "always" | "never" };
     budget: { perTicketUSD: number; perTicketMTokens: number; warnPct: number };
     weekly: { on: boolean; day: number; hour: number };
     retro: { on: boolean };

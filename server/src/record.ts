@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { config } from "./config.ts";
+import { getSettings } from "./settings.ts";
 import { onEvent } from "./events.ts";
 import { runVideoMaker } from "./plugins.ts";
 import { appendRun, filesDir, getRun } from "./runs.ts";
@@ -80,7 +81,7 @@ async function screen(w: number, h: number, file: string): Promise<Screen> {
 const grab = (s: Screen, live?: string) =>
   spawn(
     "ffmpeg",
-    ["-y", "-v", "error", "-f", "x11grab", "-draw_mouse", "0", "-video_size", `${s.w}x${s.h}`, "-framerate", "25", "-i", `:${s.n}`, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", s.file, ...(live ? ["-vf", "fps=2,scale=1280:-2", "-q:v", "6", "-update", "1", "-f", "image2", live] : [])],
+    ["-y", "-v", "error", "-f", "x11grab", "-draw_mouse", "0", "-video_size", `${s.w}x${s.h}`, "-framerate", "30", "-i", `:${s.n}`, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", s.file, ...(live ? ["-vf", "fps=2,scale=1280:-2", "-q:v", "6", "-update", "1", "-f", "image2", live] : [])],
     { stdio: ["pipe", "ignore", "ignore"] },
   );
 
@@ -114,9 +115,11 @@ export async function startRecording(id: string, size = config.record.screen) {
   const dir = join(filesDir(id), ".recording");
   mkdirSync(dir, { recursive: true });
   const app = await screen(w, h, join(dir, "screen.mp4"));
+  // a tall screen (the browser drawn at twice the pixels) gets the output drawn at twice too, so it reads the same
+  const zoom = h >= 1400 ? 2 : 1;
   let term: Screen;
   try {
-    term = await screen(TERM_W, h, join(dir, "output.mp4"));
+    term = await screen(TERM_W * zoom, h, join(dir, "output.mp4"));
   } catch (e) {
     app.xvfb.kill();
     throw e;
@@ -125,7 +128,7 @@ export async function startRecording(id: string, size = config.record.screen) {
   // turns it off too)
   const browser = spawn(
     terminalBrowser()!,
-    [`--app=http://127.0.0.1:${config.port}/api/runs/${id}/terminal`, "--ozone-platform=x11", "--kiosk", `--window-size=${TERM_W},${h}`, "--window-position=0,0", `--user-data-dir=${join(dir, "chromium")}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-dev-shm-usage", "--no-sandbox", "--test-type", "--disable-infobars",
+    [`--app=http://127.0.0.1:${config.port}/api/runs/${id}/terminal`, "--ozone-platform=x11", "--kiosk", `--window-size=${TERM_W * zoom},${h}`, `--force-device-scale-factor=${zoom}`, "--window-position=0,0", `--user-data-dir=${join(dir, "chromium")}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-dev-shm-usage", "--no-sandbox", "--test-type", "--disable-infobars",
       // with no window manager it counts as hidden, and a hidden page's timers are slowed to once a second
       "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"],
     // X11 on the virtual screen: with WAYLAND_DISPLAY left in (a GNOME session hands it to cockpit's service),
@@ -140,7 +143,7 @@ export async function startRecording(id: string, size = config.record.screen) {
   term.grab = grab(term);
   r.startedAt = Date.now();
   appendRun(id, { meta: { live: true } });
-  return { display: `:${app.n}` };
+  return { display: `:${app.n}`, screen: `${w}x${h}` };
 }
 
 async function stopScreens(r: Recording) {
@@ -181,19 +184,24 @@ export async function contentBox(file: string, w: number, h: number) {
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
-// The two recordings side by side on a dark background, both the same height; just the output when the browser
-// never showed on the screen
-export function layout(box: { w: number; h: number; x: number; y: number } | undefined, height: number) {
+// The two recordings side by side on a dark background, both the same height; just the browser's window, as it
+// was, when the output isn't wanted; just the output when the browser never showed on the screen
+export function layout(box: { w: number; h: number; x: number; y: number } | undefined, height: number, output = true) {
   const pad = 32;
   const gap = 24;
   const term = `[1:v]scale=-2:${height}[t]`;
   if (!box) return `${term};[t]pad=iw+${pad * 2}:ih+${pad * 2}:${pad}:${pad}:color=${BG}[v]`;
+  if (!output) return `[0:v]crop=${even(box.w)}:${even(box.h)}:${box.x}:${box.y},scale=-2:${height}:flags=lanczos[v]`;
   return [`[0:v]crop=${even(box.w)}:${even(box.h)}:${box.x}:${box.y},scale=-2:${height},pad=iw+${gap}:ih:0:0:color=${BG}[a]`, term, `[a][t]hstack=inputs=2:shortest=1,pad=iw+${pad * 2}:ih+${pad * 2}:${pad}:${pad}:color=${BG}[v]`].join(";");
 }
 
-async function render(r: Recording, out: string) {
+// whether a recorded run's video shows its output beside the browser: always, never, or only when it failed
+export const showsOutput = (mode: "auto" | "always" | "never", status: number) => mode === "always" || (mode === "auto" && status !== 0);
+
+async function render(r: Recording, out: string, output: boolean) {
   const box = await contentBox(r.app.file, r.app.w, r.app.h).catch(() => undefined);
-  const height = even(Math.min(r.app.h, 1000));
+  // the browser's window at the size it was, so the video is as sharp as the screen: scaling it up blurs it
+  const height = even(box ? box.h : Math.min(r.app.h, 1000));
   const secs = Math.max(1, (Date.now() - r.startedAt) / 1000);
   const progress = (p: number) => appendRun(r.id, { progress: Math.min(1, Math.max(0, p)) });
   // a plugin with a look of its own (background, corners, speed) makes it from the browser's window and the output
@@ -202,7 +210,7 @@ async function render(r: Recording, out: string) {
     const screen = join(r.dir, "window.mp4");
     try {
       await ffmpeg(["-y", "-v", "error", "-i", r.app.file, "-vf", `crop=${even(box.w)}:${even(box.h)}:${box.x}:${box.y}`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", screen]);
-      await maker.make({ run: getRun(r.id)!, screen, output: r.term.file, seconds: secs, out, progress });
+      await maker.make({ run: getRun(r.id)!, screen, output: r.term.file, showOutput: output, seconds: secs, out, progress });
       if (existsSync(out) && statSync(out).size) return;
       throw new Error("it made no video");
     } catch (e) {
@@ -212,7 +220,7 @@ async function render(r: Recording, out: string) {
     }
   }
   await ffmpeg(
-    ["-y", "-v", "error", "-i", r.app.file, "-i", r.term.file, "-filter_complex", layout(box, height), "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", out],
+    ["-y", "-v", "error", "-i", r.app.file, "-i", r.term.file, "-filter_complex", layout(box, height, output), "-map", "[v]", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", out],
     (l) => {
       const us = l.match(/^out_time_us=(\d+)/)?.[1];
       if (us) progress(Number(us) / 1e6 / secs);
@@ -236,7 +244,7 @@ export function stopRecording(id: string, f: { status: number; cancelled?: boole
     try {
       if (f.cancelled) return {};
       appendRun(id, { phase: "rendering" });
-      const note = await render(r, join(filesDir(id), file));
+      const note = await render(r, join(filesDir(id), file), showsOutput(getSettings().recording.output, f.status));
       appendRun(id, { result: { file, ...(note ? { note } : {}) } });
       return { file };
     } catch (e) {

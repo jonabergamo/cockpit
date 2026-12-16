@@ -186,10 +186,12 @@ It streams the output to cockpit and exits with the command's exit code. If cock
 To get a video of a browser test run for a PR, add `--record`. It needs Linux with Xvfb, ffmpeg and Chromium, and Settings → Setup checks for them.
 
 ```sh
-bin/cockpit run --record --name "ACME-123 checkout" -- pnpm exec playwright test --headed
+bin/cockpit run --record --name "ACME-123 checkout" -- pnpm exec playwright test
 ```
 
-The command runs on a virtual screen with `DISPLAY` set, plus `RECORDING=1` so a test config can switch to headed mode or slow motion. Its output shows live on a second screen. When the command ends, cockpit cuts the recording down to the browser's window, puts the output beside it and keeps the video with the run, where you can trim it. Rerun on the Runs screen records it again. A headless browser never appears on the screen, so its video only has the output. In the config, `record.screen` sets the screen size and `record.browser` sets the Chromium that shows the output.
+The command runs on a virtual screen with `DISPLAY` and `RECORDING=1` set. Any Playwright run in it (Node, any version) is paced for a person to follow, with nothing added to the project: the browser opens headed and at twice the pixels, a cursor glides to each target and outlines it before the click, short text is typed key by key, and each step holds for a moment. `RECORD_PACE=2` makes it twice as slow, `RECORD_PACE=0` turns the pacing off and `RECORD_HIDPI=0` keeps the project's pixel density. Run one worker at a time (`--workers=1`), or the windows land on top of each other.
+
+When the command ends, cockpit cuts the recording down to the browser's window and keeps the video with the run, where you can trim it. The output shows beside the browser when the run fails, which Settings → Recording can change to always or never. Rerun on the Runs screen records it again. In the config, `record.screen` sets the screen size and `record.browser` sets the Chromium that shows the output.
 
 ## Features in action
 

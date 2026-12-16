@@ -2,6 +2,7 @@ import { type Node, type NodeProps } from "@xyflow/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useRun } from "../../lib/queries";
 import { LiveView } from "../LiveView";
+import { useActions } from "./context";
 import { Ports } from "./LinkEdge";
 
 // A recording run's screen (the simulator, or the virtual screen an e2e records on), beside the runs card it's on.
@@ -13,8 +14,18 @@ export type ScreenCardNode = Node<ScreenData, "screen">;
 export const SCREEN_W = 300;
 export const SCREEN_H = 580;
 
+// The card's size for a screen of that shape: a phone stands as tall as the default, a browser's window gets a wide
+// card, the header and footer (64px) on top of the picture. Before the first picture, the default.
+export function screenSize(ratio?: number) {
+  const chrome = 64;
+  if (!ratio || !Number.isFinite(ratio)) return { w: SCREEN_W, h: SCREEN_H };
+  if (ratio >= 1) return { w: 640, h: Math.round(640 / ratio) + chrome };
+  return { w: Math.max(220, Math.round((SCREEN_H - chrome) * ratio)), h: SCREEN_H };
+}
+
 export function ScreenCard({ data, selected }: NodeProps<ScreenCardNode>) {
   const navigate = useNavigate();
+  const a = useActions();
   // its steps, asked again every few seconds while it runs
   const run = useRun(data.runId).data;
   const steps = (run?.steps ?? []).filter((s) => s.state !== "section");
@@ -34,7 +45,7 @@ export function ScreenCard({ data, selected }: NodeProps<ScreenCardNode>) {
           ↗
         </button>
       </div>
-      <LiveView src={data.src} className="flex-1 min-h-0 grid place-items-center" tall="max-h-full" />
+      <LiveView src={data.src} className="flex-1 min-h-0 grid place-items-center" tall="max-h-full" onAspect={(r) => a.screenAspect(data.runId, r)} />
       <div className="shrink-0 border-t border-line px-2.5 py-1.5 flex items-center gap-2 text-muted min-h-8">
         {now ? (
           <>

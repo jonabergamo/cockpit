@@ -45,6 +45,8 @@ export interface Actions {
   fail: (e: unknown) => void;
   // how a card is doing, for the minimap: a ticket's CI, a runs card's latest runs
   tone: (node: string, tone?: CardTone) => void;
+  // the shape of a recording's screen (width over height), for its card to fit it
+  screenAspect: (run: string, ratio: number) => void;
   // a card you sized yourself following its content again
   fit: (node: string) => void;
 }

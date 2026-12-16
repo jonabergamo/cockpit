@@ -72,3 +72,27 @@ export function TerminalSection() {
     </section>
   );
 }
+
+// Recorded runs (cockpit run --record): whether the video shows the run's output beside the browser
+export function RecordingSection() {
+  const settings = useSettings().data?.settings;
+  const save = useSaveSettings();
+  if (!settings) return null;
+  return (
+    <section className="bg-panel border border-line rounded-lg p-4 space-y-3">
+      <div>
+        <h2 className="font-semibold">Recorded runs</h2>
+        <p className="text-[13px] text-muted mt-0.5">The video of a recorded run is the browser's window at full size. The run's output can go beside it.</p>
+      </div>
+      <Tabs<"auto" | "always" | "never">
+        value={settings.recording?.output ?? "auto"}
+        onChange={(v) => void save({ recording: { output: v } })}
+        items={[
+          { value: "auto", label: "Output when it fails" },
+          { value: "always", label: "Always the output" },
+          { value: "never", label: "Never the output" },
+        ]}
+      />
+    </section>
+  );
+}

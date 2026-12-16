@@ -95,7 +95,9 @@ async function run(argv) {
   const timer = setInterval(() => void flush(), opts.record ? 200 : 500);
 
   // without WAYLAND_DISPLAY, or a headed browser would open on the real screen instead of the recorded one
-  const env = display ? { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "WAYLAND_DISPLAY")), XDG_SESSION_TYPE: "x11", DISPLAY: display, RECORDING: "1" } : process.env;
+  // and a Playwright run in it paced for a person to follow, with a cursor (server/record/pace.cjs; RECORD_PACE=0 for none)
+  const pace = `--require ${JSON.stringify((await repo()) + "/server/record/pace.cjs")}`;
+  const env = display ? { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "WAYLAND_DISPLAY")), XDG_SESSION_TYPE: "x11", DISPLAY: display, RECORDING: "1", ...(started?.screen ? { RECORD_SCREEN: started.screen } : {}), NODE_OPTIONS: [process.env.NODE_OPTIONS, pace].filter(Boolean).join(" ") } : process.env;
   const child = spawn(shell ? process.env.SHELL || "bash" : cmd[0], shell ? ["-c", cmd[0]] : cmd.slice(1), { stdio: ["inherit", "pipe", "pipe"], env });
   child.stdout.on("data", (d) => (process.stdout.write(d), take(d)));
   child.stderr.on("data", (d) => (process.stderr.write(d), take(d)));

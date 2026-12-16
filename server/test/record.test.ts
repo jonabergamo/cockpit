@@ -33,3 +33,17 @@ describe("a recorded run's video", () => {
     expect(await contentBox(blank, 1600, 1000)).toBeUndefined();
   });
 });
+
+describe("what a recorded run's video shows", () => {
+  it("is the browser's window alone, at its size, when the output isn't wanted", () => {
+    const f = layout({ w: 1280, h: 800, x: 10, y: 20 }, 800, false);
+    expect(f).toBe("[0:v]crop=1280:800:10:20,scale=-2:800:flags=lanczos[v]");
+  });
+  it("shows the output when the run failed, unless told otherwise", async () => {
+    const { showsOutput } = await import("../src/record.ts");
+    expect(showsOutput("auto", 0)).toBe(false);
+    expect(showsOutput("auto", 1)).toBe(true);
+    expect(showsOutput("always", 0)).toBe(true);
+    expect(showsOutput("never", 1)).toBe(false);
+  });
+});

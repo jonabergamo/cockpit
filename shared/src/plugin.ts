@@ -290,6 +290,8 @@ export interface RecordedVideo {
   screen: string;
   // the run's output as it showed beside it, as long as the screen and starting with it
   output: string;
+  // whether the video should show the output: the person's choice in Settings, by how the run went
+  showOutput?: boolean;
   seconds: number;
   // where the finished mp4 goes
   out: string;

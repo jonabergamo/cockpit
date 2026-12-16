@@ -105,6 +105,8 @@ const schema = z.object({
   // terminal, or Claude Code's own in the terminal as you set it up
   // voiceSend: what you say to a terminal is sent once it's settled, rather than left for you to read and send
   terminals: z.object({ statusLine: z.enum(["card", "claude"]).default("card"), voiceSend: z.boolean().default(false) }).prefault({}),
+  // a recorded run's video: the run's output beside the browser always, never, or only when the run failed
+  recording: z.object({ output: z.enum(["auto", "always", "never"]).default("auto") }).prefault({}),
   // tickets moved on by the work itself: to startStatus when an agent starts on one (and to you, when nobody has
   // it). Only ever forward, never out of done.
   ticketFlow: z.object({ on: z.boolean().default(true), startStatus: z.string().max(60).default("In Progress") }).prefault({}),
