@@ -4,12 +4,14 @@ import { hear, openPilot, pilotState, say } from "../pilot.ts";
 import { speak, voiceReady } from "../speech.ts";
 import { holdGpuForVoice } from "../quick.ts";
 
+// the microphone the browser last listened with, for finding out why it hears nothing
+let micInUse: string | undefined;
 const fail = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) });
 
 // The pilot you talk to: its state and log, opening it, what you said (as text, or as audio for Whisper), what it
 // says back, and that said out loud by a local voice
 export const pilotRoutes = new Hono()
-  .get("/", (c) => c.json({ ...pilotState(), voice: voiceReady() }))
+  .get("/", (c) => c.json({ ...pilotState(), voice: voiceReady(), mic: micInUse }))
   .post("/open", (c) => {
     try {
       return c.json(openPilot());
@@ -19,8 +21,9 @@ export const pilotRoutes = new Hono()
   })
   // the microphone is on (said again every minute while it stays on) or off
   .post("/listening", async (c) => {
-    const { on } = await c.req.json<{ on?: boolean }>().catch(() => ({}) as { on?: boolean });
+    const { on, device } = await c.req.json<{ on?: boolean; device?: string }>().catch(() => ({}) as { on?: boolean; device?: string });
     holdGpuForVoice(!!on);
+    if (on) micInUse = device?.slice(0, 120);
     return c.json({ ok: true });
   })
   .post("/hear", async (c) => {

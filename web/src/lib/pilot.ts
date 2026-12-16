@@ -14,6 +14,10 @@ export type PilotState = {
   voice: boolean;
   level: number;
   error?: string;
+  // what the last thing said came to, when it came to nothing
+  missed?: string;
+  // the microphone in use, by its name
+  device?: string;
   lines: PilotLine[];
   running: boolean;
 };
@@ -145,6 +149,7 @@ function cut(spoke: boolean) {
     set({ mic: now.mic === "off" ? "off" : "sending" });
     try {
       const { text } = await api.post<{ text: string }>("/pilot/hear", { data: await toBase64(blob), type: blob.type });
+      set({ missed: text ? undefined : "Heard something, but no words in it" });
       if (text) {
         clearTimeout(thinkingTimer);
         set({ thinking: true });
@@ -164,7 +169,10 @@ export async function startPilot() {
   try {
     if (!now.running) await api.post("/pilot/open");
     set({ running: true });
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const id = localStorage.getItem("pilot.mic") || undefined;
+    const want = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    stream = await navigator.mediaDevices.getUserMedia({ audio: id ? { ...want, deviceId: { exact: id } } : want }).catch(() => navigator.mediaDevices.getUserMedia({ audio: want }));
+    set({ device: stream.getAudioTracks()[0]?.label || "the default microphone" });
   } catch (e) {
     set({ mic: "error", error: e instanceof Error ? e.message : String(e) });
     return;
@@ -177,7 +185,7 @@ export async function startPilot() {
   newRecorder();
   set({ mic: "listening" });
   // the hub keeps the GPU free for Whisper while this stays on
-  const hold = () => void api.post("/pilot/listening", { on: true }).catch(() => {});
+  const hold = () => void api.post("/pilot/listening", { on: true, device: now.device }).catch(() => {});
   hold();
   heartbeat = setInterval(hold, 60_000);
   // the room's own noise, learned as it goes, sets how loud speech has to be
@@ -203,7 +211,7 @@ export async function startPilot() {
       loudSince = quietSince = 0;
       return;
     }
-    const loud = rms > Math.max(0.02, floor * 3);
+    const loud = rms > Math.max(0.01, floor * 2.5);
     if (!loud) floor = floor * 0.98 + rms * 0.02;
     if (!speaking) {
       if (loud) {
@@ -259,4 +267,17 @@ export async function tellPilot(text: string) {
   if (!now.running) await api.post("/pilot/open");
   await api.post("/pilot/hear", { text });
   set({ running: true, thinking: true });
+}
+
+// the microphones there are, by name, once the page may know their names
+export async function microphones() {
+  const all = await navigator.mediaDevices.enumerateDevices();
+  return all.filter((d) => d.kind === "audioinput" && d.deviceId !== "default" && d.deviceId !== "communications").map((d) => ({ id: d.deviceId, name: d.label || "Microphone" }));
+}
+export function pickMicrophone(id: string) {
+  localStorage.setItem("pilot.mic", id);
+  if (now.mic !== "off" && now.mic !== "error") {
+    stopPilot();
+    void startPilot();
+  }
 }

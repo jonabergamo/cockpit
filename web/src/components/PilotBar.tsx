@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { api } from "../lib/api";
 import { focusOnCanvas } from "../lib/canvas";
-import { loadPilot, setVoice, startPilot, stopPilot, tellPilot, usePilot } from "../lib/pilot";
+import { loadPilot, microphones, setVoice, startPilot, stopPilot, tellPilot, pickMicrophone, usePilot } from "../lib/pilot";
 
 const MIC_LOOK: Record<string, { label: string; ring: string }> = {
   off: { label: "Talk to the pilot", ring: "" },
@@ -20,6 +20,10 @@ export function PilotBar() {
   const p = usePilot();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  const [mics, setMics] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (open) void microphones().then(setMics).catch(() => {});
+  }, [open, p.mic]);
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -37,7 +41,7 @@ export function PilotBar() {
   const on = p.mic !== "off" && p.mic !== "error";
   const look = MIC_LOOK[p.mic];
   const last = [...p.lines].reverse().find((l) => l.who === "pilot");
-  const status = p.speaking ? "Speaking" : p.thinking ? "Thinking" : on ? look.label : p.mic === "error" ? (p.error ?? look.label) : "";
+  const status = p.speaking ? "Speaking" : p.thinking ? "Thinking" : on ? (p.mic === "listening" && p.missed ? p.missed : look.label) : p.mic === "error" ? (p.error ?? look.label) : "";
   const goTerminal = async () => {
     const s = await api.get<{ term?: string }>("/pilot");
     if (!s.term) return;
@@ -90,6 +94,24 @@ export function PilotBar() {
             <button type="button" onClick={() => void goTerminal()} className="ml-auto text-cobalt hover:underline" disabled={!p.running}>
               Its terminal
             </button>
+          </div>
+          <div className="flex items-center gap-2 px-3 py-1.5 border-b border-line text-[12px] text-muted">
+            <span>Microphone</span>
+            <select
+              value={localStorage.getItem("pilot.mic") ?? ""}
+              onChange={(e) => pickMicrophone(e.target.value)}
+              className="flex-1 min-w-0 rounded border border-line bg-ground px-1 py-0.5 text-[12px] text-ink"
+            >
+              <option value="">The system's default{p.device && !localStorage.getItem("pilot.mic") ? ` (${p.device})` : ""}</option>
+              {mics.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            <span className="w-16 h-1.5 rounded bg-ground overflow-hidden" title="How loud the microphone hears you">
+              <span className="block h-full bg-green" style={{ width: `${Math.round(p.level * 100)}%` }} />
+            </span>
           </div>
           <div ref={list} className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5 text-[13px]">
             {!p.lines.length && <div className="text-muted">Say what you want done: a ticket to make, a terminal to answer, what's waiting on you. It works through workers in their own worktrees and asks you when it's your call.</div>}
