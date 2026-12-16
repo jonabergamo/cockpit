@@ -110,13 +110,25 @@ export function SessionStrip() {
   useEffect(() => {
     if (shown) strip.current?.querySelector(`[data-term="${shown}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [shown, terms.length]);
+  // Closing several in a row: a closed card leaves a gap of its size until the mouse leaves the strip, as browser
+  // tabs do, so the next × stays under the pointer. The layout is held as it was at the first close.
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [frozen, setFrozen] = useState<{ key: string; items: string[] }[]>();
+  const layoutNow = useRef<{ key: string; items: string[] }[]>([]);
+  const thaw = () => {
+    setFrozen(undefined);
+    setClosed(new Set());
+  };
   // closes its terminal, which ends what runs in it; an agent without a terminal is ended instead
-  const close = async (t: TermInfo | undefined, s?: Session) => {
+  const close = async (key: string, t: TermInfo | undefined, s?: Session, hold = true) => {
     setErr(undefined);
+    if (hold) setFrozen((f) => f ?? layoutNow.current);
+    setClosed((c) => new Set(c).add(key));
     try {
       if (t) await api.del(`/code/terms/${t.id}`);
       else if (s) await api.post(`/agents/sessions/${s.id}/close`, {});
     } catch (e) {
+      setClosed((c) => (c.delete(key), new Set(c)));
       setErr(e instanceof Error ? e.message : String(e));
       return;
     }
@@ -126,12 +138,13 @@ export function SessionStrip() {
   const [perm, setPerm] = useState(typeof Notification !== "undefined" ? Notification.permission : "denied");
   useIdleAlerts(sessions);
 
-  // what needs you first, then what's working, then what's idle, then the plain shells
+  // Cards keep their place: oldest first, by when the terminal (or the session) started. What it's doing shows in
+  // its colour, and what waits on you is counted at the start of the strip, so nothing moves when a status changes.
   const rank = (s: Session) => (s.status === "waiting" ? 3 : s.status === "busy" ? 2 : 1);
   const items: Item[] = [
     ...sessions.map((s) => {
       const term = termOf(s);
-      return { key: s.id, session: s, term, ticket: s.ticket || ticketOf(term?.cwd ?? s.cwd, s.node), workspace: workspaceOf(term?.id), rank: rank(s), at: s.updatedAt };
+      return { key: s.id, session: s, term, ticket: s.ticket || ticketOf(term?.cwd ?? s.cwd, s.node), workspace: workspaceOf(term?.id), rank: rank(s), at: term?.createdAt ?? s.startedAt };
     }),
     ...shells.map((t) => ({ key: t.id, term: t, ticket: ticketOf(t.cwd, t.node), workspace: workspaceOf(t.id), rank: 0, at: t.createdAt })),
   ];
@@ -142,11 +155,39 @@ export function SessionStrip() {
     g.items.push(it);
     groups.set(key, g);
   }
-  // the groups with something waiting on you first; the cards nobody grouped go last
-  const best = (g: Group) => Math.max(...g.items.map((i) => i.rank));
-  const latest = (g: Group) => Math.max(...g.items.map((i) => i.at));
-  const ordered = [...groups.values()].sort((a, b) => Number(!a.key) - Number(!b.key) || best(b) - best(a) || latest(b) - latest(a));
-  for (const g of ordered) g.items.sort((a, b) => b.rank - a.rank || b.at - a.at);
+  // groups by their oldest card, the cards nobody grouped last
+  const first = (g: Group) => Math.min(...g.items.map((i) => i.at));
+  const ordered = [...groups.values()].sort((a, b) => Number(!a.key) - Number(!b.key) || first(a) - first(b) || a.key.localeCompare(b.key));
+  for (const g of ordered) g.items.sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
+  layoutNow.current = ordered.map((g) => ({ key: g.key, items: g.items.map((i) => i.key) }));
+  // what the strip draws: the held layout while closing (a closed card as a gap, anything new at the end), or the live one
+  type Slot = { group: Group; cells: (Item | string)[] };
+  const slots: Slot[] = (() => {
+    if (!frozen) return ordered.map((g) => ({ group: g, cells: g.items.filter((i) => !closed.has(i.key)) }));
+    const byKey = new Map(items.map((i) => [i.key, i]));
+    const placed = new Set(frozen.flatMap((g) => g.items));
+    const out: Slot[] = frozen.map((f) => ({ group: groups.get(f.key) ?? { key: f.key, items: [], ...(f.key.startsWith("t:") ? { ticket: f.key.slice(2) } : f.key ? { workspace: f.key.slice(2) } : {}) }, cells: f.items.map((k) => (closed.has(k) ? k : (byKey.get(k) ?? k))) }));
+    for (const g of ordered) {
+      const fresh = g.items.filter((i) => !placed.has(i.key));
+      if (!fresh.length) continue;
+      const at = out.find((x) => x.group.key === g.key);
+      if (at) at.cells.push(...fresh);
+      else out.push({ group: g, cells: fresh });
+    }
+    return out;
+  })();
+  const waiting = items.filter((i) => i.session?.status === "waiting" && !closed.has(i.key));
+  // the cards of a group that can be closed from here
+  const closable = (it: Item) => !!it.term || (!!it.session?.agent && !it.session.term);
+  const closeGroup = async (g: Group) => {
+    const all = g.items.filter((i) => closable(i) && !closed.has(i.key));
+    if (!all.length) return;
+    const busy = all.filter((i) => i.session?.status === "busy").length;
+    const name = g.ticket ?? g.workspace ?? "these terminals";
+    if (!confirm(`Close the ${all.length} terminal${all.length === 1 ? "" : "s"} of ${name}?${busy ? ` ${busy} ${busy === 1 ? "is" : "are"} still working and will stop.` : ""}`)) return;
+    setFrozen((f) => f ?? layoutNow.current);
+    await Promise.allSettled(all.map((i) => close(i.key, i.term, i.session, false)));
+  };
   // a single group needs no heading
   const headed = ordered.length > 1 || !!ordered[0]?.key;
   // a teammate's ticket isn't in your list: its title comes from the tracker
@@ -165,16 +206,17 @@ export function SessionStrip() {
     if (s) {
       const where = place(s);
       const look = statusLook(s.status, s.waitingFor, s.background);
-      const closable = !!t || (!!s.agent && !s.term);
+      const canClose = closable(it);
       // the ticket is in the group's heading; a workspace too
       const ticket = !g.ticket && it.ticket;
       return (
         <div key={it.key} data-term={t?.id} className="relative shrink-0 group/card">
           <button
             onClick={() => open(s)}
+            onAuxClick={(e) => e.button === 1 && canClose && (e.preventDefault(), close(it.key, t, s))}
             disabled={opening === s.id}
             className={`group text-left relative overflow-hidden w-[200px] rounded-md border pl-2.5 pr-2 py-1 bg-raised hover:border-faint ${look.border} ${s.status === "busy" && !s.background ? "sweep" : ""} ${t && t.id === shown ? "ring-1 ring-cobalt" : ""}`}
-            title={`${label(s)}\n${[s.ticket, where.folder, where.branch].filter(Boolean).join(" · ")}\nClick to go to its terminal`}
+            title={`${label(s)}\n${[s.ticket, where.folder, where.branch].filter(Boolean).join(" · ")}\nClick to go to its terminal${canClose ? ", middle-click to close it" : ""}`}
           >
             <span className={`absolute left-0 top-0 bottom-0 w-1 ${look.dot} ${s.status === "idle" ? "opacity-50" : ""}`} />
             <div className="flex items-center gap-1.5">
@@ -184,7 +226,7 @@ export function SessionStrip() {
                   {usd(s.costUSD)}
                 </span>
               ) : null}
-              {closable && <span className="w-4 shrink-0" />}
+              {canClose && <span className="w-4 shrink-0" />}
             </div>
             <div className="flex items-center gap-1.5 text-[12px] text-muted min-w-0">
               <span className={`shrink-0 ${look.text}`} title={look.hint}>
@@ -204,13 +246,14 @@ export function SessionStrip() {
               Reply
             </button>
           )}
-          {closable && <CloseX onClick={() => close(t, s)} title={t ? "Close its terminal, which ends the session" : "End this session"} />}
+          {canClose && <CloseX onClick={() => close(it.key, t, s)} title={t ? "Close its terminal, which ends the session" : "End this session"} />}
         </div>
       );
     }
     return (
       <div key={it.key} data-term={t!.id} className="relative shrink-0 group/card">
         <button
+          onAuxClick={(e) => e.button === 1 && (e.preventDefault(), close(it.key, t))}
           onClick={() => {
             navigate({ to: "/terminals", search: { id: t!.id } });
             focusOnCanvas(t!.id);
@@ -229,17 +272,35 @@ export function SessionStrip() {
             <span className="truncate ml-auto shrink-0">{ago(t!.createdAt)}</span>
           </div>
         </button>
-        <CloseX onClick={() => close(t)} title="Close this terminal" />
+        <CloseX onClick={() => close(it.key, t)} title="Close this terminal" />
       </div>
     );
   };
 
   return (
-    <div ref={strip} className="drag overlay-gap flex items-stretch gap-2 overflow-x-auto px-4 py-1.5 border-b border-line bg-panel min-h-[58px]">
-      {!items.length && <div className="text-muted self-center">No sessions running.</div>}
-      {ordered.map((g) =>
-        headed ? (
-          <div key={g.key || "rest"} className="shrink-0 flex flex-col gap-0.5 rounded-lg bg-ground/60 px-1.5 pt-0.5 pb-1.5" data-strip-group={g.ticket ?? g.workspace ?? "other"}>
+    <div ref={strip} onMouseLeave={() => frozen && thaw()} className="drag overlay-gap flex items-stretch gap-2 overflow-x-auto px-4 py-1.5 border-b border-line bg-panel min-h-[58px]">
+      {!items.length && !frozen && <div className="text-muted self-center">No sessions running.</div>}
+      {waiting.length > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            // the next one that waits, after the one open now
+            const at = waiting.findIndex((i) => i.term?.id === shown);
+            const next = waiting[(at + 1) % waiting.length];
+            if (next.session) void open(next.session);
+          }}
+          className="shrink-0 self-center sticky left-0 z-10 rounded-md bg-amber-soft text-amber px-2 py-1 text-[12px] font-medium"
+          title={`${waiting.map((i) => label(i.session!)).join("\n")}\nClick to go to the next one`}
+        >
+          {waiting.length} waiting
+        </button>
+      )}
+      {slots.map(({ group: g, cells }) => {
+        const card_ = (c: Item | string) => (typeof c === "string" ? <div key={c} className="w-[200px] shrink-0" aria-hidden /> : card(c, g));
+        const live = cells.filter((c): c is Item => typeof c !== "string");
+        const many = live.filter(closable).length > 1;
+        return headed ? (
+          <div key={g.key || "rest"} className="shrink-0 flex flex-col gap-0.5 rounded-lg bg-ground/60 px-1.5 pt-0.5 pb-1.5 group/strip" data-strip-group={g.ticket ?? g.workspace ?? "other"}>
             <div className="h-4 flex items-center gap-1.5 px-0.5 text-[11px] text-muted min-w-0 max-w-full">
               {g.ticket ? (
                 <button type="button" onClick={() => goTicket(g.ticket!)} className="flex items-center gap-1.5 min-w-0 hover:text-ink" title={`${g.ticket}${summaryOf(g.ticket) ? `: ${summaryOf(g.ticket)}` : ""}\nGo to its card on the canvas`}>
@@ -249,13 +310,23 @@ export function SessionStrip() {
               ) : (
                 <span className="truncate">{g.workspace ?? "Other terminals"}</span>
               )}
+              {many && (
+                <button
+                  type="button"
+                  onClick={() => void closeGroup(g)}
+                  className="ml-auto shrink-0 rounded px-1 text-faint hover:text-red hover:bg-red-soft opacity-0 group-hover/strip:opacity-100 focus:opacity-100 max-md:opacity-100"
+                  title={`Close all ${live.filter(closable).length} terminals here`}
+                >
+                  Close all
+                </button>
+              )}
             </div>
-            <div className="flex items-stretch gap-1.5">{g.items.map((it) => card(it, g))}</div>
+            <div className="flex items-stretch gap-1.5">{cells.map(card_)}</div>
           </div>
         ) : (
-          g.items.map((it) => card(it, g))
-        ),
-      )}
+          cells.map(card_)
+        );
+      })}
       <Modal open={!!replying} onClose={() => setReplying(undefined)} title={replying ? label(replying) : ""} wide>
         {replying && (
           <div className="space-y-3">
