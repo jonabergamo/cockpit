@@ -26,18 +26,6 @@ export const quickStatsHere = () => ({
   avgMs: stats.times.length ? Math.round(stats.times.reduce((a, b) => a + b, 0) / stats.times.length) : undefined,
 });
 
-// While someone talks to the pilot, Whisper needs the GPU more than the quick model does: the model is let go now and
-// after each answer, until the microphone has been off (or quiet about it) for two minutes
-let voiceUntil = 0;
-const voiceOn = () => Date.now() < voiceUntil;
-export function holdGpuForVoice(on: boolean) {
-  const was = voiceOn();
-  voiceUntil = on ? Date.now() + 120_000 : 0;
-  const { model, url } = getSettings().quick;
-  if (on && !was && model)
-    void fetch(`${url.replace(/\/$/, "")}/api/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model, keep_alive: 0 }), signal: AbortSignal.timeout(10_000) }).catch(() => {});
-}
-
 // on this machine; a node answers its hub's with this too
 export async function quickHere(q: QuickAsk, timeoutMs = 60_000): Promise<string> {
   const start = Date.now();
@@ -47,7 +35,7 @@ export async function quickHere(q: QuickAsk, timeoutMs = 60_000): Promise<string
     const res = await fetch(`${q.url.replace(/\/$/, "")}/api/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: q.model, prompt: q.prompt, stream: false, options: { temperature: 0, num_predict: q.max }, ...(voiceOn() ? { keep_alive: 0 } : {}) }),
+      body: JSON.stringify({ model: q.model, prompt: q.prompt, stream: false, options: { temperature: 0, num_predict: q.max } }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error(`Ollama said ${res.status}`);
