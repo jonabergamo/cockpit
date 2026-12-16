@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CanvasNode, TermInfo } from "@cockpit/shared";
 import { db } from "../src/db.ts";
 import { addEdge, addNote, arrange, arrangeLayout, BLOCK_GAP, createCanvas, listCanvases, placeTerm, placeTicket, reviewersOn, setRelay, syncTerms, TERM_H, TERM_W, TICKET_H, TICKET_W, type ArrangeTerm } from "../src/canvas.ts";
@@ -193,7 +193,9 @@ describe("reviewersOn", () => {
 });
 
 describe("terminal size from the screen", () => {
+  // the test databases outlive a run, and every other test expects the default size
   beforeEach(() => db.exec("delete from settings where key = 'canvas.termSize'"));
+  afterEach(() => db.exec("delete from settings where key = 'canvas.termSize'"));
 
   it("makes terminals most of the canvas a screen shows, ignores a phone's, and arranges to it", async () => {
     const { sizeForScreen, termSize } = await import("../src/canvas.ts");

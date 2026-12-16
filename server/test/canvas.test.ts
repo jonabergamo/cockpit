@@ -11,7 +11,8 @@ const term = (id: string, more: Partial<TermInfo> = {}): TermInfo => ({ id, titl
 const onCanvas = (name: string) => listCanvases().find((c) => c.name === name)!;
 
 beforeEach(() => {
-  db.exec("delete from canvas_nodes; delete from canvas_edges; delete from canvases;");
+  // a terminal size a screen set in another test would change where cards go
+  db.exec("delete from canvas_nodes; delete from canvas_edges; delete from canvases; delete from settings where key = 'canvas.termSize';");
   listCanvases();
 });
 
