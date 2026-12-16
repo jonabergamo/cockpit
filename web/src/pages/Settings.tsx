@@ -3,6 +3,7 @@ import { useState } from "react";
 import { AutomationSettings } from "../components/AutomationSettings";
 import { FontSection } from "../components/FontSettings";
 import { TerminalSection } from "../components/TerminalSettings";
+import { TicketFlowSection } from "../components/TicketStatus";
 import { MachinesSection } from "../components/Machines";
 import { PluginsSection, ScreensSection } from "../components/PluginSettings";
 import { SetupSection } from "../components/SetupSection";
@@ -78,6 +79,7 @@ export function SettingsPage() {
         </section>
       )}
       {tab === "general" && <TerminalSection />}
+      {tab === "general" && <TicketFlowSection />}
       {tab === "general" && <FontSection />}
       {tab === "automation" && (
         <>

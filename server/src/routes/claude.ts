@@ -19,6 +19,7 @@ import { type EpicRef, openLead } from "../lead.ts";
 import { spawnTerm } from "../pty.ts";
 import { claudeArgs, memberLaunch, promptFor, teamOf, templateFor, templateOf } from "../templates.ts";
 import { statusesOf } from "../providers.ts";
+import { workStarted } from "../ticketFlow.ts";
 import { ask } from "../ask.ts";
 import { refreshTerms, spawnRemote } from "../remote/terminals.ts";
 import { requestApi } from "../remote/forward.ts";
@@ -78,6 +79,8 @@ export const claude = new Hono()
   // Starts an interactive claude in a terminal: resuming a given session, the resume picker, or a fresh one
   .post("/launch", async (c) => {
     const { cwd, resume, picker, prompt, title, ticket, node, kind, member } = await c.req.json<{ cwd?: string; resume?: string; picker?: boolean; prompt?: string; title?: string; ticket?: string; node?: string; kind?: string; member?: string }>();
+    // an agent starting on a ticket moves it on in the tracker (and to you, when nobody has it)
+    if (ticket && !resume) workStarted(ticket);
 
     // one of a kind's team for a ticket: its agent, model, plan mode and prompt, on whichever machine the folder is
     if (member && ticket && cwd) {

@@ -9,7 +9,8 @@ import { useOpenSession } from "../../lib/openSession";
 import { useJobs, usePrs, useTickets, useWorktrees } from "../../lib/queries";
 import { PrBadge } from "../../pages/Tickets";
 import { PrFix } from "../PrFix";
-import { Button, StatusTag, Tag } from "../ui";
+import { Button, Tag } from "../ui";
+import { TicketStatus } from "../TicketStatus";
 import { useActions } from "./context";
 import { useFit } from "./fit";
 import { Ports } from "./LinkEdge";
@@ -118,7 +119,7 @@ export function TicketCard({ id, data, selected }: NodeProps<TicketCardNode>) {
         ) : (
           <span className="font-semibold text-cobalt">{data.key}</span>
         )}
-        {t && <StatusTag status={t.status} category={t.statusCategory} />}
+        {t && <TicketStatus ticket={t} />}
         {t?.type && <span className="text-faint truncate">{t.type}</span>}
         {t?.points !== undefined && <span className="text-faint tabular-nums">{t.points} pt</span>}
         <button type="button" onClick={() => refresh.mutate()} disabled={refresh.isPending} className={`nodrag ml-auto size-6 grid place-items-center rounded text-faint hover:text-ink hover:bg-ground ${refresh.isPending ? "animate-spin" : ""}`} title="Fetch its details from the tracker again" aria-label="Refresh ticket">

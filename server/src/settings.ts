@@ -105,6 +105,9 @@ const schema = z.object({
   // terminal, or Claude Code's own in the terminal as you set it up
   // voiceSend: what you say to a terminal is sent once it's settled, rather than left for you to read and send
   terminals: z.object({ statusLine: z.enum(["card", "claude"]).default("card"), voiceSend: z.boolean().default(false) }).prefault({}),
+  // tickets moved on by the work itself: to startStatus when an agent starts on one (and to you, when nobody has
+  // it), to prStatus when a PR for it is opened and ready for review. Only ever forward, never out of done.
+  ticketFlow: z.object({ on: z.boolean().default(true), startStatus: z.string().max(60).default("In Progress"), prStatus: z.string().max(60).default("Review") }).prefault({}),
   // the weekly digest's notification: on this day (0 is Sunday) from this hour
   // the retro on Your week: your corrections of Claude and its fix loops over the last 7 days, as CLAUDE.md rules
   retro: z.object({ on: z.boolean().default(true) }).prefault({}),

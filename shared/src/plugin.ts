@@ -164,6 +164,8 @@ export interface Tracker {
   // missing from the answer is one whose points couldn't be read
   pointsOf?(keys: string[], force?: boolean): Promise<Record<string, number | null>>;
   assignToMe?(key: string): Promise<void>;
+  // move a ticket to one of statusConfig's statuses, by its name
+  moveTo?(key: string, status: string): Promise<void>;
   sprints?(): Promise<TrackerSprint[]>;
   activeSprint?(): Promise<TrackerSprint | undefined>;
   // every ticket in a sprint, the active one when no id, with points

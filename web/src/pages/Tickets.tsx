@@ -7,7 +7,8 @@ import { PrFix } from "../components/PrFix";
 import { newTask } from "../components/NewTask";
 import { useOpenEditor } from "../components/OpenEditor";
 import { RefreshButton, useRefreshing } from "../components/RefreshButton";
-import { Button, ErrorNote, inputClass, Loading, Modal, PageHeader, StatusTag, Tag } from "../components/ui";
+import { Button, ErrorNote, inputClass, Loading, Modal, PageHeader, Tag } from "../components/ui";
+import { TicketStatus } from "../components/TicketStatus";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
 import { useOpenSession } from "../lib/openSession";
@@ -217,7 +218,7 @@ function EpicGroup({ epic: e, wt, tickets, prsBy, highlight }: { epic: Epic; wt?
                 <a href={t.url} target="_blank" rel="noreferrer" className="font-medium hover:text-cobalt">
                   {t.key}
                 </a>
-                <StatusTag status={t.status} category={t.statusCategory} />
+                <TicketStatus ticket={t} />
                 {t.inSprint && <Tag>sprint</Tag>}
                 {(prsBy.get(t.key) ?? []).map((p) => (
                   <PrBadge key={p.number} pr={p} />
@@ -325,7 +326,7 @@ function Row({ t, prs, wt, highlight }: { t: Ticket; prs: PullRequest[]; wt?: Wo
             ) : (
               <span className="font-medium">{t.key}</span>
             )}
-            <StatusTag status={t.status} category={t.statusCategory} />
+            <TicketStatus ticket={t} />
             {prs.map((p) => (
               <PrBadge key={p.number} pr={p} />
             ))}

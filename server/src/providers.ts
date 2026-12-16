@@ -38,6 +38,13 @@ export const statusesOf = async (keys: string[], force = false): Promise<Ticket[
   return got;
 };
 export const searchTickets = async (query: string, force = false): Promise<Ticket[]> => (await tracker()?.search?.(query, force)) ?? [];
+export const canMove = () => !!tracker()?.moveTo;
+export async function moveTicket(key: string, status: string) {
+  const t = tracker();
+  if (!t?.moveTo) throw Object.assign(new Error("the tracker in use can't move tickets"), { status: 400 });
+  if (!statusConfig().statusOrder.includes(status)) throw Object.assign(new Error(`${status} isn't one of the tracker's statuses`), { status: 400 });
+  await t.moveTo(key, status);
+}
 export async function assignToMe(key: string) {
   const t = tracker();
   if (!t?.assignToMe) throw Object.assign(new Error("the tracker in use can't assign tickets"), { status: 400 });
@@ -86,7 +93,12 @@ const remember = <K extends keyof typeof last>(key: K, v: PullRequest[]) => {
 };
 
 // the code host's PRs, with whoever a review source put on them added to their reviewers
-export const myPrs = async (fresh = false): Promise<PullRequest[]> => remember("prs", await prsWithReviewers(fresh));
+export const myPrs = async (fresh = false): Promise<PullRequest[]> => {
+  const prs = remember("prs", await prsWithReviewers(fresh));
+  // a PR opened for a ticket moves it on in the tracker; loaded late, as ticketFlow asks this file for the tracker
+  void import("./ticketFlow.ts").then((m) => m.prsSeen(prs)).catch(() => {});
+  return prs;
+};
 async function prsWithReviewers(fresh: boolean): Promise<PullRequest[]> {
   const prs = (await codeHost()?.myPrs(fresh)) ?? [];
   const sources = reviewSources().filter((s) => s.reviewersOf);
